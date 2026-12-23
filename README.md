@@ -49,6 +49,8 @@ With no Convex or Clerk keys the website runs in **demo mode**: a sample bakery 
 5. **Website:** deploy `apps/web` to Vercel (root directory `apps/web`), with the same env vars. Use `npx convex deploy` as the build step's first command for production.
 6. **Phone app:** `npm run dev:mobile`, then build with EAS when ready for the stores.
 
+**Deploying the backend from GitHub (no local command):** in the Convex dashboard for the `chatduka` project, create the production deployment, set `CLERK_JWT_ISSUER_DOMAIN` there (Settings > Environment variables), then generate a production deploy key (Settings > Deploy key). Save it in GitHub as the repository secret `CONVEX_DEPLOY_KEY` (Settings > Secrets and variables > Actions). The `Deploy Convex backend` workflow then pushes `convex/` on every change to `main`; run it once by hand from the Actions tab for the first deploy.
+
 `convex/_generated` is committed so the apps typecheck before the first `npx convex dev`; that command regenerates it.
 
 ## Next steps
