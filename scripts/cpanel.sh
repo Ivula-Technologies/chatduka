@@ -19,6 +19,11 @@ cp -rL apps/web/.next/standalone/. "$app/site"
 cp -r apps/web/.next/static "$app/site/apps/web/.next/static"
 # Next.js copies local .env files into the build. They may hold secrets, and aren't needed.
 find "$app/site" -name '.env*' -not -path '*/node_modules/*' -delete
+# Next.js also writes this computer's folder path into two files. The repo is public, so blank it.
+node -e '
+const fs = require("fs"), here = JSON.stringify(process.cwd()).slice(1, -1);
+for (const f of process.argv.slice(1)) fs.writeFileSync(f, fs.readFileSync(f, "utf8").split(here).join("."));
+' "$app/site/apps/web/server.js" "$app/site/apps/web/.next/required-server-files.json"
 # HOSTNAME=127.0.0.1 makes Next.js send requests round in a loop, so use its default.
 echo 'delete process.env.HOSTNAME; require("./site/apps/web/server.js");' > "$app/server.js"
 # Files cPanel makes in the application root.
