@@ -209,7 +209,7 @@ function PasteChat({ api, onCreated }: { api: ShopApi; onCreated: (id: string) =
 
 function OrderSheet({ order, shop, onClose, api }: { order: Order | null; shop: Shop; onClose: () => void; api: ShopApi }) {
   const [sure, setSure] = useState(false);
-  useEffect(() => setSure(false), [order?.id]);
+  useEffect(() => { setSure(false); }, [order?.id]);
   if (!order) return <Sheet open={false} onOpenChange={onClose} />;
   const idx = STATUS_FLOW.indexOf(order.status);
   const next = idx >= 0 && idx < STATUS_FLOW.length - 1 ? STATUS_FLOW[idx + 1] : null;

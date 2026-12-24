@@ -11,7 +11,8 @@ import { Card, CardContent } from "@/components/ui/card";
 /** A chat drawn like WhatsApp: customer on the left, the shop (ChatDuka or the owner) on the right. */
 export function Thread({ messages, mine = "shop" }: { messages: ChatMessage[]; mine?: "shop" | "customer" }) {
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [messages.length]);
+  // Braces matter: newer browsers return a Promise from scrollIntoView, and React would call it as a cleanup.
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [messages.length]);
   return (
     <div className="grid content-start gap-2">
       {messages.map((m) => {
