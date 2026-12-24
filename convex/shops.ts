@@ -32,13 +32,19 @@ export const update = mutation({
     name: v.string(), slug: v.string(), whatsapp: v.string(),
     mpesaType: v.union(v.literal("till"), v.literal("paybill")), mpesaNumber: v.string(),
     mpesaAccount: v.optional(v.string()), deliveryAreas: v.array(areaV), currency: v.optional(v.string()),
+    waPhoneNumberId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const shop = await requireShop(ctx);
     const slug = args.slug.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-|-$/g, "") || shop.slug;
     const taken = await ctx.db.query("shops").withIndex("by_slug", (q) => q.eq("slug", slug)).unique();
     if (taken && taken._id !== shop._id) throw new Error("That catalog link name is taken");
-    await ctx.db.patch(shop._id, { ...args, slug, currency: args.currency ?? shop.currency });
+    const wa = args.waPhoneNumberId?.replace(/\D/g, "") || undefined;
+    if (wa) {
+      const other = await ctx.db.query("shops").withIndex("by_wa_phone", (q) => q.eq("waPhoneNumberId", wa)).first();
+      if (other && other._id !== shop._id) throw new Error("That WhatsApp number is connected to another shop");
+    }
+    await ctx.db.patch(shop._id, { ...args, waPhoneNumberId: wa, slug, currency: args.currency ?? shop.currency });
   },
 });
 
