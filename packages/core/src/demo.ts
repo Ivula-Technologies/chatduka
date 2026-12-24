@@ -84,3 +84,67 @@ export function demoData(): { shop: Shop; products: Product[]; orders: Order[]; 
   ];
   return { shop, products, orders, conversations };
 }
+
+/** Sample service business (a salon) for the services version: bookings and quotes instead of stock and delivery. */
+export function demoServicesData(): { shop: Shop; products: Product[]; orders: Order[]; conversations: DemoConversation[] } {
+  const shop: Shop = {
+    id: "demo-services",
+    slug: "demo-services",
+    name: "Neema Hair & Beauty",
+    whatsapp: "254700000001",
+    mpesaType: "till",
+    mpesaNumber: "654321",
+    deliveryAreas: [],
+    currency: "KSh",
+    kind: "services",
+    about: "We do hair, nails and bridal make-up in Kilimani, Monday to Saturday.",
+  };
+  const when = "Which day and time suit you?";
+  const S = (id: string, name: string, price: number, extra: Partial<Product>): Product => ({
+    id, shopId: shop.id, name, price, stock: 0, aliases: [], active: true, ...extra,
+  });
+  const products = [
+    S("s1", "Box braids", 3500, {
+      fromPrice: true, aliases: ["braids", "braiding", "knotless"],
+      details: "Knotless box braids in any length. Hair extensions are included.",
+      start: "Book a time and pay a KSh 500 deposit to hold it.",
+      asks: ["Which length would you like: shoulder, mid-back or waist?", when],
+    }),
+    S("s2", "Haircut and blow-dry", 800, { aliases: ["haircut", "blow dry", "blowdry", "trim"], details: "Wash, cut and blow-dry, about an hour.", asks: [when] }),
+    S("s3", "Manicure and pedicure", 1500, { aliases: ["manicure", "pedicure", "nails", "mani", "pedi"], details: "Gel polish on hands and feet.", asks: [when] }),
+    S("s4", "Bridal hair and make-up", 15000, {
+      fromPrice: true, quote: true, aliases: ["bridal", "wedding", "bride", "makeup", "make-up"],
+      details: "Trial session, then hair and make-up on the day, at the salon or at your venue.",
+      asks: ["When is the wedding, and where?", "How many people need hair or make-up?"],
+    }),
+  ];
+  const now = Date.now();
+  const at = (minsAgo: number) => new Date(now - minsAgo * 60000).toISOString();
+  const msg = (id: string, role: ChatMessage["role"], text: string, mins: number): ChatMessage => ({ id, role, text, at: at(mins) });
+  const orders: Order[] = [{
+    id: "e1", shopId: shop.id, code: "CD-1001", customer: "Wanjiku", phone: "254711222333",
+    items: [{ productId: "s4", name: "Bridal hair and make-up", price: 15000, qty: 1 }], deliveryFee: 0, total: 15000,
+    status: "new", kind: "enquiry", source: "chat", conversationId: "c1",
+    notes: "When is the wedding, and where? 14 February, Karen\nHow many people need hair or make-up? Me and 4 bridesmaids",
+    createdAt: at(12), updatedAt: at(12),
+  }];
+  const conversations: DemoConversation[] = [{
+    id: "c1", channel: "whatsapp", contact: "254711222333", name: "Wanjiku", autoReply: true, needsOwner: true,
+    reason: "Quote needed: Bridal hair and make-up",
+    suggestion: "Hi Wanjiku, thanks for the details. For Bridal hair and make-up, the cost would be KSh ___. Shall I send you the invoice?",
+    lastText: "Thank you, Wanjiku! I've passed your details for Bridal hair and make-up to the Neema Hair & Beauty team. They'll send you a quote here.",
+    lastAt: at(12),
+    state: { ...newChatState(), name: "Wanjiku", stage: "awaiting_payment", orderCode: "CD-1001" },
+    messages: [
+      msg("n1", "customer", "Hi, do you do bridal make-up?", 15),
+      msg("n2", "bot", "*Bridal hair and make-up*: from KSh 15,000\nTrial session, then hair and make-up on the day, at the salon or at your venue.\nWould you like a quote? Reply YES.", 15),
+      msg("n3", "customer", "Yes please", 14),
+      msg("n4", "bot", "When is the wedding, and where?", 14),
+      msg("n5", "customer", "14 February, Karen", 13),
+      msg("n6", "bot", "How many people need hair or make-up?", 13),
+      msg("n7", "customer", "Me and 4 bridesmaids", 12),
+      msg("n8", "bot", "Thank you, Wanjiku! I've passed your details for Bridal hair and make-up to the Neema Hair & Beauty team. They'll send you a quote here.", 12),
+    ],
+  }];
+  return { shop, products, orders, conversations };
+}

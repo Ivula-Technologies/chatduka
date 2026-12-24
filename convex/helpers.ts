@@ -39,6 +39,8 @@ export async function insertOrder(
   a: {
     customer: string; phone?: string; deliveryArea?: string; notes?: string; chat?: string;
     items: { productId: string; qty: number }[]; conversationId?: Doc<"conversations">["_id"];
+    /** A service booking or quote request: no stock, no delivery, and it starts as New. */
+    kind?: "enquiry";
   },
 ) {
   const items = [];
@@ -55,11 +57,11 @@ export async function insertOrder(
     shopId: shop._id, seq, code: `CD-${seq}`, customer: a.customer.trim() || "Customer", phone: a.phone || undefined,
     items, deliveryArea: area?.name, deliveryFee: area?.fee ?? 0,
     total: items.reduce((s, i) => s + i.price * i.qty, 0) + (area?.fee ?? 0),
-    status: "awaiting_payment" as const, notes: a.notes, source: "chat" as const, chat: a.chat?.slice(0, 20000),
+    status: a.kind === "enquiry" ? ("new" as const) : ("awaiting_payment" as const), notes: a.notes, kind: a.kind, source: "chat" as const, chat: a.chat?.slice(0, 20000),
     conversationId: a.conversationId,
   };
   const id = await ctx.db.insert("orders", doc);
-  await moveStock(ctx, items, -1);
+  if (shop.kind !== "services" && a.kind !== "enquiry") await moveStock(ctx, items, -1);
   return { _id: id, ...doc };
 }
 

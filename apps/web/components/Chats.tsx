@@ -1,10 +1,11 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Bot, Hand, Send, UserRound } from "lucide-react";
+import { Bot, Hand, Send, Sparkles, UserRound } from "lucide-react";
 import type { ChatMessage, Conversation } from "@chatduka/core";
 import type { ShopApi } from "@/lib/shop-api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 
@@ -49,6 +50,9 @@ export default function Chats({ api }: { api: ShopApi }) {
   const [test, setTest] = useState("");
   const [busy, setBusy] = useState(false);
   const paused = open?.pausedUntil && open.pausedUntil > Date.now();
+  const services = api.shop.kind === "services";
+  // A new chat opened: start with an empty reply box.
+  useEffect(() => { setText(""); }, [openId]);
 
   const sendTest = async () => {
     if (!test.trim()) return;
@@ -64,7 +68,7 @@ export default function Chats({ api }: { api: ShopApi }) {
           <CardContent className="grid gap-2 px-3">
             <p className="text-sm font-semibold">Try it as a customer</p>
             <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void sendTest(); }}>
-              <Input className="min-w-0" value={test} onChange={(e) => setTest(e.target.value)} placeholder="Nataka banana bread mbili…" aria-label="Message as a customer" />
+              <Input className="min-w-0" value={test} onChange={(e) => setTest(e.target.value)} placeholder={services ? "How much is …?" : "Nataka banana bread mbili…"} aria-label="Message as a customer" />
               <Button type="submit" size="icon" disabled={busy || !test.trim()} aria-label="Send"><Send /></Button>
             </form>
           </CardContent>
@@ -106,14 +110,23 @@ export default function Chats({ api }: { api: ShopApi }) {
                 <Button size="sm" variant="outline" onClick={() => api.handBack(open.id)}>Let ChatDuka carry on</Button>
               </div>
             )}
+            {open.needsOwner && open.suggestion && (
+              <div className="grid gap-2 rounded-lg border border-dashed p-2 text-sm">
+                <span className="text-muted-foreground flex items-center gap-1"><Sparkles className="size-4" /> Suggested reply. Check it, change what you need, then send.</span>
+                <p className="whitespace-pre-line">{open.suggestion}</p>
+                <div><Button size="sm" variant="outline" onClick={() => setText(open.suggestion!)}>Use this reply</Button></div>
+              </div>
+            )}
             {paused && <p className="text-muted-foreground text-sm">You replied from your phone, so ChatDuka is waiting in this chat for two hours.</p>}
             {!open.autoReply && !open.needsOwner && (
               <p className="text-muted-foreground text-sm">ChatDuka is quiet in this chat. <button className="underline" onClick={() => api.handBack(open.id)}>Let ChatDuka carry on</button></p>
             )}
-            <form className="flex gap-2" onSubmit={async (e) => { e.preventDefault(); if (!text.trim()) return; await api.ownerReply(open.id, text.trim()); setText(""); }}>
-              <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Reply as the shop" aria-label="Reply as the shop" />
-              <Button type="submit" disabled={!text.trim()}><Send /> Send</Button>
+            <form className="flex items-end gap-2" onSubmit={async (e) => { e.preventDefault(); if (!text.trim() || text.includes("___")) return; await api.ownerReply(open.id, text.trim()); setText(""); }}>
+              <Textarea className="min-h-10" rows={text.length > 80 ? 3 : 1} value={text} onChange={(e) => setText(e.target.value)}
+                placeholder={services ? "Reply as the business" : "Reply as the shop"} aria-label="Your reply" />
+              <Button type="submit" disabled={!text.trim() || text.includes("___")}><Send /> Send</Button>
             </form>
+            {text.includes("___") && <p className="text-muted-foreground text-sm">Fill in the blank (___) before you send.</p>}
           </footer>
         </section>
       ) : <div />}

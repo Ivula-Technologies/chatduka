@@ -33,6 +33,7 @@ export const update = mutation({
     mpesaType: v.union(v.literal("till"), v.literal("paybill")), mpesaNumber: v.string(),
     mpesaAccount: v.optional(v.string()), deliveryAreas: v.array(areaV), currency: v.optional(v.string()),
     waPhoneNumberId: v.optional(v.string()),
+    kind: v.optional(v.union(v.literal("shop"), v.literal("services"))), about: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const shop = await requireShop(ctx);
@@ -44,7 +45,7 @@ export const update = mutation({
       const other = await ctx.db.query("shops").withIndex("by_wa_phone", (q) => q.eq("waPhoneNumberId", wa)).first();
       if (other && other._id !== shop._id) throw new Error("That WhatsApp number is connected to another shop");
     }
-    await ctx.db.patch(shop._id, { ...args, waPhoneNumberId: wa, slug, currency: args.currency ?? shop.currency });
+    await ctx.db.patch(shop._id, { ...args, about: args.about?.slice(0, 300), waPhoneNumberId: wa, slug, currency: args.currency ?? shop.currency });
   },
 });
 

@@ -2,8 +2,8 @@
 import { useEffect, useState } from "react";
 import { Copy, ExternalLink, MessageCircle, Minus, Plus, Sparkles, Trash2 } from "lucide-react";
 import {
-  matchPayment, money, parseMpesaSms, priceList, templates, waLink,
-  STATUS_FLOW, STATUS_LABEL, type Order, type ParsedOrder, type Shop,
+  matchPayment, money, parseMpesaSms, priceList, priceText, templates, waLink,
+  STATUS_FLOW, STATUS_LABEL, type Order, type OrderStatus, type ParsedOrder, type Product, type Shop,
 } from "@chatduka/core";
 import type { ShopApi } from "@/lib/shop-api";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import Chats from "@/components/Chats";
+
+/** A service business moves bookings along the same board, with words that fit. */
+const SERVICE_LABEL: Record<OrderStatus, string> = {
+  new: "New", awaiting_payment: "Confirmed", paid: "Paid", out_for_delivery: "In progress", delivered: "Done", cancelled: "Cancelled",
+};
+const labelFor = (shop: Shop) => (shop.kind === "services" ? SERVICE_LABEL : STATUS_LABEL);
+const isServices = (shop: Shop) => shop.kind === "services";
 
 export default function Dashboard({ api, account }: { api: ShopApi; account?: React.ReactNode }) {
   const [openId, setOpenId] = useState<string | null>(null);
@@ -36,14 +43,16 @@ export default function Dashboard({ api, account }: { api: ShopApi; account?: Re
               <input type="checkbox" className="size-4 accent-white" checked={answering} onChange={(e) => api.setShopAutoReply(e.target.checked)} />
               {answering ? "ChatDuka is answering customers" : "ChatDuka is off"}
             </label>
-            <Button asChild variant="secondary">
-              <a href={`/s/${api.shop.slug}`} target="_blank" rel="noreferrer"><ExternalLink /> Catalog link</a>
-            </Button>
+            {!isServices(api.shop) && (
+              <Button asChild variant="secondary">
+                <a href={`/s/${api.shop.slug}`} target="_blank" rel="noreferrer"><ExternalLink /> Catalog link</a>
+              </Button>
+            )}
             {account}
           </div>
         </div>
         {api.mode === "demo" && (
-          <p className="mx-auto max-w-6xl px-4 pb-3 text-sm opacity-90">Demo mode: sample shop, saved in this browser only.</p>
+          <p className="mx-auto max-w-6xl px-4 pb-3 text-sm opacity-90">Demo mode: sample {isServices(api.shop) ? "business" : "shop"}, saved in this browser only.</p>
         )}
       </header>
 
@@ -51,8 +60,8 @@ export default function Dashboard({ api, account }: { api: ShopApi; account?: Re
         <Tabs defaultValue="chats">
           <TabsList className="mb-4">
             <TabsTrigger value="chats">Chats{needYou > 0 && <Badge variant="destructive" className="ml-1">{needYou}</Badge>}</TabsTrigger>
-            <TabsTrigger value="orders">Orders</TabsTrigger>
-            <TabsTrigger value="catalog">Catalog</TabsTrigger>
+            <TabsTrigger value="orders">{isServices(api.shop) ? "Bookings" : "Orders"}</TabsTrigger>
+            <TabsTrigger value="catalog">{isServices(api.shop) ? "Services" : "Catalog"}</TabsTrigger>
             <TabsTrigger value="payments">Payments</TabsTrigger>
             <TabsTrigger value="settings">Settings</TabsTrigger>
           </TabsList>
@@ -78,28 +87,32 @@ function Orders({ api, onOpen }: { api: ShopApi; onOpen: (o: Order) => void }) {
   const owed = data.orders.filter((o) => o.status === "new" || o.status === "awaiting_payment");
   const toDeliver = data.orders.filter((o) => o.status === "paid" || o.status === "out_for_delivery").length;
   const cur = data.shop.currency;
+  const services = isServices(data.shop);
+  const labels = labelFor(data.shop);
 
   return (
     <div className="grid gap-6">
       <div className="grid grid-cols-3 gap-3">
         <Stat label="Paid today" value={money(sales, cur)} />
         <Stat label={`Unpaid (${owed.length})`} value={money(owed.reduce((s, o) => s + o.total, 0), cur)} accent />
-        <Stat label="To deliver" value={String(toDeliver)} />
+        {services
+          ? <Stat label="New bookings" value={String(data.orders.filter((o) => o.status === "new").length)} />
+          : <Stat label="To deliver" value={String(toDeliver)} />}
       </div>
       <div className="flex snap-x gap-3 overflow-x-auto pb-2">
         {STATUS_FLOW.map((st) => {
           const list = data.orders.filter((o) => o.status === st);
           return (
             <section key={st} className="w-64 flex-none snap-start">
-              <h2 className="mb-2 flex justify-between font-semibold">{STATUS_LABEL[st]} <span className="text-muted-foreground">{list.length}</span></h2>
+              <h2 className="mb-2 flex justify-between font-semibold">{labels[st]} <span className="text-muted-foreground">{list.length}</span></h2>
               <div className="grid gap-2">
                 {list.map((o) => (
                   <button key={o.id} onClick={() => onOpen(o)}
                     className="bg-card hover:border-primary rounded-xl border p-3 text-left transition-colors">
                     <div className="text-muted-foreground flex justify-between text-sm"><span>{o.code}</span><span>{timeAgo(o.createdAt)}</span></div>
-                    <div className="font-semibold">{o.customer}</div>
-                    <div className="text-muted-foreground text-sm">{o.items.map((i) => `${i.qty}× ${i.name}`).join(", ")}</div>
-                    <div className="mt-1 font-semibold">{money(o.total, cur)}</div>
+                    <div className="font-semibold">{o.customer}{o.kind === "enquiry" && <Badge variant="secondary" className="ml-2">Booking</Badge>}</div>
+                    <div className="text-muted-foreground text-sm">{o.kind === "enquiry" ? o.items.map((i) => i.name).join(", ") : o.items.map((i) => `${i.qty}× ${i.name}`).join(", ")}</div>
+                    <div className="mt-1 font-semibold">{o.total ? money(o.total, cur) : "Quote to send"}</div>
                   </button>
                 ))}
                 {!list.length && <p className="text-muted-foreground text-sm">None</p>}
@@ -108,10 +121,10 @@ function Orders({ api, onOpen }: { api: ShopApi; onOpen: (o: Order) => void }) {
           );
         })}
       </div>
-      <details className="rounded-xl border p-3">
+      {!services && <details className="rounded-xl border p-3">
         <summary className="cursor-pointer font-semibold">Got an order in a chat ChatDuka doesn&apos;t see? Paste it</summary>
         <div className="mt-3"><PasteChat api={api} onCreated={(id) => { const o = api.orders.find((x) => x.id === id); if (o) onOpen(o); }} /></div>
-      </details>
+      </details>}
     </div>
   );
 }
@@ -213,6 +226,8 @@ function OrderSheet({ order, shop, onClose, api }: { order: Order | null; shop: 
   if (!order) return <Sheet open={false} onOpenChange={onClose} />;
   const idx = STATUS_FLOW.indexOf(order.status);
   const next = idx >= 0 && idx < STATUS_FLOW.length - 1 ? STATUS_FLOW[idx + 1] : null;
+  const labels = labelFor(shop);
+  const booking = order.kind === "enquiry";
   const replies: [string, string][] = [
     ["Confirm and how to pay", templates.confirm(shop, order)],
     ["Payment reminder", templates.reminder(shop, order)],
@@ -224,7 +239,7 @@ function OrderSheet({ order, shop, onClose, api }: { order: Order | null; shop: 
     <Sheet open onOpenChange={(o) => !o && onClose()}>
       <SheetContent className="overflow-y-auto">
         <SheetHeader>
-          <SheetDescription>{order.code} · {STATUS_LABEL[order.status]}</SheetDescription>
+          <SheetDescription>{order.code} · {labels[order.status]}{booking ? " · Booking" : ""}</SheetDescription>
           <SheetTitle className="font-display text-3xl">{order.customer}</SheetTitle>
           {order.phone && <p>+{order.phone}</p>}
         </SheetHeader>
@@ -232,20 +247,27 @@ function OrderSheet({ order, shop, onClose, api }: { order: Order | null; shop: 
           <ul className="grid gap-1">
             {order.items.map((i) => <li key={i.productId} className="flex justify-between"><span>{i.qty}× {i.name}</span><span>{money(i.qty * i.price, shop.currency)}</span></li>)}
             {order.deliveryFee > 0 && <li className="flex justify-between"><span>Delivery, {order.deliveryArea}</span><span>{money(order.deliveryFee, shop.currency)}</span></li>}
-            <li className="flex justify-between border-t pt-1 font-semibold"><span>Total</span><span>{money(order.total, shop.currency)}</span></li>
+            <li className="flex justify-between border-t pt-1 font-semibold"><span>Total</span><span>{order.total ? money(order.total, shop.currency) : "Quote to send"}</span></li>
           </ul>
+          {booking && order.notes && (
+            <div className="bg-muted/50 rounded-lg p-3 text-sm">
+              <p className="mb-1 font-semibold">What the client told ChatDuka</p>
+              <p className="whitespace-pre-line">{order.notes}</p>
+            </div>
+          )}
           {order.payment && <Badge variant="success">Paid {money(order.payment.amount, shop.currency)} · M-Pesa {order.payment.code}</Badge>}
           <div className="flex flex-wrap gap-2">
-            {next && <Button onClick={() => api.setStatus(order.id, next)}>Move to {STATUS_LABEL[next]}</Button>}
+            {next && <Button onClick={() => api.setStatus(order.id, next)}>Move to {labels[next]}</Button>}
             {order.status !== "cancelled" && order.status !== "delivered" && (
               <Button variant={sure ? "destructive" : "outline"}
                 onClick={() => (sure ? api.setStatus(order.id, "cancelled") : setSure(true))}>
-                {sure ? "Tap again to cancel" : "Cancel order"}
+                {sure ? "Tap again to cancel" : booking ? "Cancel booking" : "Cancel order"}
               </Button>
             )}
           </div>
-          {order.conversationId && <p className="text-muted-foreground text-sm">ChatDuka messages {order.customer.split(" ")[0]} when the payment comes in and when you move this order along.</p>}
-          <details open={!order.conversationId}>
+          {order.conversationId && !booking && <p className="text-muted-foreground text-sm">ChatDuka messages {order.customer.split(" ")[0]} when the payment comes in and when you move this order along.</p>}
+          {booking && <p className="text-muted-foreground text-sm">Reply to {order.customer.split(" ")[0]} from the Chats tab to confirm the time{order.total ? "" : " and send the quote"}.</p>}
+          {!booking && <details open={!order.conversationId}>
           <summary className="cursor-pointer font-semibold">Send a message yourself</summary>
           <div className="mt-2 grid gap-2">
           {replies.map(([label, text]) => (
@@ -265,7 +287,7 @@ function OrderSheet({ order, shop, onClose, api }: { order: Order | null; shop: 
             </Card>
           ))}
           </div>
-          </details>
+          </details>}
           {order.chat && (<details><summary className="cursor-pointer">Original chat</summary><pre className="text-muted-foreground mt-2 text-sm whitespace-pre-wrap">{order.chat}</pre></details>)}
         </div>
       </SheetContent>
@@ -276,6 +298,7 @@ function OrderSheet({ order, shop, onClose, api }: { order: Order | null; shop: 
 /* ---------------- Catalog ---------------- */
 
 function Catalog({ api }: { api: ShopApi }) {
+  if (isServices(api.shop)) return <ServiceCatalog api={api} />;
   const data = api;
   const fields = (p: ShopApi["products"][number]) => ({ name: p.name, price: p.price, stock: p.stock, aliases: p.aliases ?? [], active: p.active });
   const [form, setForm] = useState({ name: "", price: "", stock: "", aliases: "" });
@@ -318,6 +341,96 @@ function Catalog({ api }: { api: ShopApi }) {
         <CardContent className="grid gap-3">
           <pre className="text-sm whitespace-pre-wrap">{list}</pre>
           <Button onClick={() => navigator.clipboard?.writeText(list)}><Copy /> Copy</Button>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+/* ---------------- Services ---------------- */
+
+type ServiceForm = { name: string; price: string; unit: string; fromPrice: boolean; quote: boolean; details: string; start: string; asks: string; aliases: string };
+const emptyService: ServiceForm = { name: "", price: "", unit: "", fromPrice: false, quote: false, details: "", start: "", asks: "", aliases: "" };
+const toForm = (p: Product): ServiceForm => ({
+  name: p.name, price: p.price ? String(p.price) : "", unit: p.unit ?? "", fromPrice: !!p.fromPrice, quote: !!p.quote,
+  details: p.details ?? "", start: p.start ?? "", asks: (p.asks ?? []).join("\n"), aliases: (p.aliases ?? []).join(", "),
+});
+const fromForm = (f: ServiceForm, active = true) => ({
+  name: f.name.trim(), price: +f.price || 0, stock: 0, active, unit: f.unit.trim() || undefined, fromPrice: f.fromPrice, quote: f.quote,
+  details: f.details.trim() || undefined, start: f.start.trim() || undefined,
+  asks: f.asks.split("\n").map((q) => q.trim()).filter(Boolean),
+  aliases: f.aliases.split(",").map((a) => a.trim()).filter(Boolean),
+});
+
+function ServiceFields({ f, set }: { f: ServiceForm; set: (f: ServiceForm) => void }) {
+  return (
+    <div className="grid gap-2 sm:grid-cols-2">
+      <Input className="sm:col-span-2" placeholder="Service, e.g. Coding classes" aria-label="Service name" value={f.name} onChange={(e) => set({ ...f, name: e.target.value })} />
+      <Input placeholder="Price (blank if free)" aria-label="Price" type="number" value={f.price} onChange={(e) => set({ ...f, price: e.target.value })} />
+      <Input placeholder="Per, e.g. a month, a year, per child" aria-label="Price is per" value={f.unit} onChange={(e) => set({ ...f, unit: e.target.value })} />
+      <Label className="font-normal"><input type="checkbox" className="accent-primary size-4" checked={f.fromPrice} onChange={(e) => set({ ...f, fromPrice: e.target.checked })} /> This is a starting price</Label>
+      <Label className="font-normal"><input type="checkbox" className="accent-primary size-4" checked={f.quote} onChange={(e) => set({ ...f, quote: e.target.checked })} /> Needs a quote from me</Label>
+      <Textarea className="sm:col-span-2" placeholder="What the client gets, in a sentence or two" aria-label="Details" value={f.details} onChange={(e) => set({ ...f, details: e.target.value })} />
+      <Input className="sm:col-span-2" placeholder="How to start, e.g. Book a free 30-minute call" aria-label="How to start" value={f.start} onChange={(e) => set({ ...f, start: e.target.value })} />
+      <Textarea className="sm:col-span-2" placeholder={"Questions to ask before you take it on, one per line\ne.g. How old is your child?"} aria-label="Questions to ask" value={f.asks} onChange={(e) => set({ ...f, asks: e.target.value })} />
+      <Input className="sm:col-span-2" placeholder="Other names clients use, comma separated" aria-label="Other names" value={f.aliases} onChange={(e) => set({ ...f, aliases: e.target.value })} />
+    </div>
+  );
+}
+
+/** Services: what ChatDuka can answer, what each costs, and the questions it asks before passing a booking on. */
+function ServiceCatalog({ api }: { api: ShopApi }) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [f, setF] = useState<ServiceForm>(emptyService);
+  const [add, setAdd] = useState<ServiceForm>(emptyService);
+  const list = api.products.map((p) => `• ${p.name}: ${priceText(p, api.shop, "en")}`).join("\n");
+  return (
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <section className="grid content-start gap-2">
+        {api.products.map((p) => (
+          <Card key={p.id} className="py-3">
+            <CardContent className="grid gap-2 px-3">
+              {editing === p.id ? (
+                <form className="grid gap-2" onSubmit={async (e) => { e.preventDefault(); if (!f.name.trim()) return; await api.saveProduct(fromForm(f, p.active), p.id); setEditing(null); }}>
+                  <ServiceFields f={f} set={setF} />
+                  <div className="flex gap-2"><Button type="submit">Save</Button><Button type="button" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button></div>
+                </form>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold">{p.name}</span>
+                    <span className="flex items-center gap-2">
+                      <span>{priceText(p, api.shop, "en")}</span>
+                      {p.quote && <Badge variant="secondary">Quote</Badge>}
+                    </span>
+                  </div>
+                  {p.details && <p className="text-muted-foreground text-sm">{p.details}</p>}
+                  {!!p.asks?.length && <p className="text-muted-foreground text-sm">Asks: {p.asks.join(" · ")}</p>}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Label className="font-normal"><input type="checkbox" className="accent-primary size-4" checked={p.active} onChange={(e) => api.saveProduct({ ...fromForm(toForm(p)), active: e.target.checked }, p.id)} /> Listed</Label>
+                    <Button variant="outline" size="sm" onClick={() => { setF(toForm(p)); setEditing(p.id); }}>Edit</Button>
+                    <Button variant="ghost" size="icon" aria-label={`Remove ${p.name}`} onClick={() => api.deleteProduct(p.id)}><Trash2 /></Button>
+                  </div>
+                </>
+              )}
+            </CardContent>
+          </Card>
+        ))}
+        <Card className="py-3">
+          <CardContent className="px-3">
+            <form className="grid gap-2" onSubmit={async (e) => { e.preventDefault(); if (!add.name.trim()) return; await api.saveProduct(fromForm(add)); setAdd(emptyService); }}>
+              <p className="font-semibold">Add a service</p>
+              <ServiceFields f={add} set={setAdd} />
+              <Button type="submit"><Plus /> Add</Button>
+            </form>
+          </CardContent>
+        </Card>
+      </section>
+      <Card>
+        <CardHeader><CardTitle className="font-display text-2xl">Service list for WhatsApp</CardTitle></CardHeader>
+        <CardContent className="grid gap-3">
+          <pre className="text-sm whitespace-pre-wrap">{`*${api.shop.name}*\n${list}`}</pre>
+          <Button onClick={() => navigator.clipboard?.writeText(`*${api.shop.name}*\n${list}`)}><Copy /> Copy</Button>
         </CardContent>
       </Card>
     </div>
@@ -401,8 +514,23 @@ function Settings({ shop, onSave }: { shop: Shop; onSave: (s: Shop) => Promise<v
             setSaved(true);
           } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't save"); }
         }}>
-          {field("name", "Shop name")}
-          {field("slug", "Catalog link name")}
+          <div className="grid gap-2">
+            <Label htmlFor="s-kind">What ChatDuka answers for</Label>
+            <NativeSelect id="s-kind" value={s.kind ?? "shop"} onChange={(e) => setS({ ...s, kind: e.target.value as Shop["kind"] })}>
+              <option value="shop">A shop: products with stock and delivery</option>
+              <option value="services">Services: classes, websites, repairs, salons and the like</option>
+            </NativeSelect>
+          </div>
+          {field("name", s.kind === "services" ? "Business name" : "Shop name")}
+          {s.kind === "services" && (
+            <div className="grid gap-2">
+              <Label htmlFor="s-about">About the business, in a sentence or two</Label>
+              <Textarea id="s-about" value={s.about ?? ""} onChange={(e) => setS({ ...s, about: e.target.value })}
+                placeholder="We teach coding to children aged 8 to 16, online and in Nairobi." />
+              <p className="text-muted-foreground text-sm">ChatDuka says this when someone says hi.</p>
+            </div>
+          )}
+          {s.kind !== "services" && field("slug", "Catalog link name")}
           {field("whatsapp", "WhatsApp number (e.g. 254712345678)")}
           <div className="grid gap-2">
             <Label htmlFor="s-type">M-Pesa</Label>
@@ -412,10 +540,12 @@ function Settings({ shop, onSave }: { shop: Shop; onSave: (s: Shop) => Promise<v
           </div>
           {field("mpesaNumber", s.mpesaType === "till" ? "Till number" : "Paybill number")}
           {s.mpesaType === "paybill" && field("mpesaAccount", "Account (blank means the order code)")}
-          <div className="grid gap-2">
-            <Label htmlFor="s-areas">Delivery areas, one per line as Area - fee</Label>
-            <Textarea id="s-areas" className="min-h-28" value={areas} onChange={(e) => setAreas(e.target.value)} />
-          </div>
+          {s.kind !== "services" && (
+            <div className="grid gap-2">
+              <Label htmlFor="s-areas">Delivery areas, one per line as Area - fee</Label>
+              <Textarea id="s-areas" className="min-h-28" value={areas} onChange={(e) => setAreas(e.target.value)} />
+            </div>
+          )}
           <div className="grid gap-1">
             {field("waPhoneNumberId", "WhatsApp Business Platform phone number ID")}
             <p className="text-muted-foreground text-sm">From WhatsApp Manager, under your number. Leave blank until your number is connected; the test chat works without it.</p>

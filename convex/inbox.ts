@@ -42,7 +42,7 @@ export const setChatAutoReply = mutation({
   args: { id: v.id("conversations"), on: v.boolean() },
   handler: async (ctx, { id, on }) => {
     await ownChat(ctx, id);
-    await ctx.db.patch(id, { autoReply: on, ...(on ? { needsOwner: false, reason: undefined, pausedUntil: undefined } : {}) });
+    await ctx.db.patch(id, { autoReply: on, ...(on ? { needsOwner: false, reason: undefined, suggestion: undefined, pausedUntil: undefined } : {}) });
   },
 });
 
@@ -53,7 +53,7 @@ export const ownerReply = mutation({
     await ownChat(ctx, id);
     if (!text.trim()) return;
     await postBotMessage(ctx, id, text.trim().slice(0, 4096), "owner");
-    await ctx.db.patch(id, { needsOwner: false, reason: undefined, autoReply: false });
+    await ctx.db.patch(id, { needsOwner: false, reason: undefined, suggestion: undefined, autoReply: false });
   },
 });
 
@@ -62,6 +62,6 @@ export const handBack = mutation({
   args: { id: v.id("conversations") },
   handler: async (ctx, { id }) => {
     const conv = await ownChat(ctx, id);
-    await ctx.db.patch(id, { needsOwner: false, reason: undefined, autoReply: true, pausedUntil: undefined, state: { ...conv.state, misses: 0 } });
+    await ctx.db.patch(id, { needsOwner: false, reason: undefined, suggestion: undefined, autoReply: true, pausedUntil: undefined, state: { ...conv.state, misses: 0 } });
   },
 });
