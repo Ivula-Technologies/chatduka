@@ -90,7 +90,7 @@ export const reply = internalAction({
     const c = await ctx.runQuery(internal.agent.context, { conversationId });
     if (!c || !c.text) return;
     const state: ChatState = { ...newChatState(), ...(c.conv.state ?? {}) };
-    const input = { shop: c.shop, products: c.products, state, text: c.text, contactName: c.conv.name, contactPhone: c.conv.channel === "whatsapp" ? c.conv.contact : undefined };
+    const input = { shop: c.shop, products: c.products, state, text: c.text, contactName: c.conv.channel === "web" ? undefined : c.conv.name, contactPhone: c.conv.channel === "whatsapp" ? c.conv.contact : undefined };
     let result = respond(input);
     if (result.state.misses > state.misses || result.actions.some((x) => x.type === "handoff" && x.reason.startsWith("ChatDuka couldn't"))) {
       result = (await claudeAssist(input, result)) ?? result;

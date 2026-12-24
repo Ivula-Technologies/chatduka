@@ -55,7 +55,7 @@ export default function TryChat() {
       <header className="bg-primary text-primary-foreground">
         <div className="mx-auto max-w-6xl px-4 py-6">
           <Link href="/" className="font-display text-xl">ChatDuka</Link>
-          <h1 className="font-display mt-2 text-4xl leading-none sm:text-5xl">You&apos;re the customer. ChatDuka is the shop.</h1>
+          <h1 className="font-display mt-2 text-4xl leading-none sm:text-5xl">You&apos;re the customer. ChatDuka is the {services ? "business" : "shop"}.</h1>
           <p className="mt-2 max-w-2xl opacity-90">{services
             ? <>Message {api.shop.name} the way you would on WhatsApp, in English or Swahili. ChatDuka says what each service costs, asks the salon&apos;s own questions and takes the booking. When a job needs a quote, it hands the chat to the owner with a reply ready to check.</>
             : <>Message {api.shop.name} the way you would on WhatsApp, in English or Swahili. ChatDuka answers from the shop&apos;s price list and stock, takes the order and asks for M-Pesa.</>}</p>

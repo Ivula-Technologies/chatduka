@@ -148,7 +148,8 @@ function demoTurn(x: Data, convId: string, text: string): Data {
   if (x.shop.autoReply === false || !c.autoReply || c.needsOwner || paused) {
     return { ...x, conversations: [c, ...x.conversations.filter((y) => y.id !== convId)] };
   }
-  const r = respond({ shop: x.shop, products: x.products, state: c.state, text, contactName: c.name });
+  // The test chat's label ("You (test customer)") isn't the client's name, so ChatDuka asks for one.
+  const r = respond({ shop: x.shop, products: x.products, state: c.state, text, contactName: c.channel === "web" ? undefined : c.name });
   let reply = r.reply;
   let state = r.state;
   let next: Data = x;
