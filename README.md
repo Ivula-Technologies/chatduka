@@ -53,6 +53,24 @@ With no Convex or Clerk keys the website runs in **demo mode**: a sample bakery 
 
 `convex/_generated` is committed so the apps typecheck before the first `npx convex dev`; that command regenerates it.
 
+## Automatic replies
+
+ChatDuka answers a shop's customers by itself. A customer writes; ChatDuka replies from the shop's own price list, stock and delivery areas, in English, Swahili or a mix; puts the order on the board; and sends the shop's M-Pesa details. When the customer asks for a person, complains, wants to cancel a placed order, sends a photo or voice note, or writes something ChatDuka can't read twice in a row, it stops in that chat and marks it **Needs you**. The owner can switch replies off for one chat or for the whole shop. When the owner moves an order along, ChatDuka tells the customer (payment received, on the way, delivered).
+
+- **Try it without WhatsApp:** `/try` is a sample bakery you message as a customer, and the dashboard's Chats tab has a test box for your own shop. Both use the same reply engine (`packages/core/src/agent.ts`).
+- **Claude (optional):** with `ANTHROPIC_API_KEY` in Convex, Claude reads messages the built-in engine can't, and answers simple questions from the shop's facts. Prices, stock and totals always come from the catalog, never from the model.
+
+### Connect WhatsApp (WhatsApp Business Platform)
+
+1. In Meta's developer site, create an app with the WhatsApp product, and add the shop's number in WhatsApp Manager. With *coexistence*, the shop keeps using the number in the WhatsApp Business app on its phone; ChatDuka goes quiet in a chat for two hours after the owner replies from the phone.
+2. Webhook: callback URL `https://<deployment>.convex.site/whatsapp/webhook`, verify token = the `WHATSAPP_VERIFY_TOKEN` you choose. Subscribe to `messages` (and `smb_message_echoes` for coexistence).
+3. Convex environment variables: `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET` (App settings > Basic), `WHATSAPP_ACCESS_TOKEN` (a permanent system user token with `whatsapp_business_messaging`). Optional `WHATSAPP_GRAPH_VERSION`.
+4. In ChatDuka Settings, paste the number's **Phone number ID** from WhatsApp Manager.
+
+Meta charges per reply sent through the platform (since 1 October 2026, after 1,000 free a month per number), so the shop needs a payment method in Meta Business. Replies only go out within 24 hours of the customer's last message; ChatDuka always answers inside that window.
+
+Instagram: chats, the inbox and the engine already take a channel; sending is the next adapter in `convex/channels.ts`.
+
 ## Next steps
 
 - WhatsApp Business Platform (Cloud API) inbox, so chats arrive without pasting

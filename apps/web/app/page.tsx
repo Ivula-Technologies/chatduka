@@ -10,8 +10,11 @@ export default function Home() {
           Your shop already lives in WhatsApp. Now it runs there too.
         </h1>
         <p className="mt-6 max-w-xl text-lg opacity-90">
-          Paste a customer&apos;s chat and get an order. Paste the M-Pesa message and it marks the right order paid.
-          Send confirmations, payment reminders and delivery updates in one tap. Share a catalog link customers order from.
+          When customers write on your WhatsApp, ChatDuka answers for you in English or Swahili: prices, what&apos;s in stock,
+          delivery fees. It takes the order, sends your M-Pesa details and puts the order on your board. You only step in when it asks.
+        </p>
+        <p className="mt-4 text-lg font-semibold">
+          <Link href="/try" className="underline underline-offset-4">Chat with a sample shop and see it work →</Link>
         </p>
         <div className="mt-10 flex flex-wrap gap-3">
           <Button asChild variant="secondary" size="lg"><Link href="/dashboard">Open the shop counter</Link></Button>

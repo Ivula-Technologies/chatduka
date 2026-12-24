@@ -1,9 +1,10 @@
 import { v } from "convex/values";
-import { internalMutation, mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { statusV, paymentV } from "./schema";
-import { moveStock, myShop, nextSeq, requireShop } from "./helpers";
-import { storefrontMessage, waLink } from "@chatduka/core";
+import { insertOrder, moveStock, myShop, nextSeq, postBotMessage, requireShop } from "./helpers";
+import { storefrontMessage, templates, waLink } from "@chatduka/core";
 
 export const list = query({
   args: {},
@@ -23,23 +24,7 @@ export const createFromChat = mutation({
   },
   handler: async (ctx, a) => {
     const shop = await requireShop(ctx);
-    const items = [];
-    for (const it of a.items) {
-      const p = await ctx.db.get(it.productId);
-      if (!p || p.shopId !== shop._id || it.qty < 1) continue;
-      items.push({ productId: p._id as string, name: p.name, price: p.price, qty: Math.round(it.qty) });
-    }
-    if (!items.length) throw new Error("Add at least one item");
-    const area = shop.deliveryAreas.find((x) => x.name === a.deliveryArea);
-    const seq = await nextSeq(ctx, shop._id);
-    const id = await ctx.db.insert("orders", {
-      shopId: shop._id, seq, code: `CD-${seq}`, customer: a.customer.trim() || "Customer", phone: a.phone || undefined,
-      items, deliveryArea: area?.name, deliveryFee: area?.fee ?? 0,
-      total: items.reduce((s, i) => s + i.price * i.qty, 0) + (area?.fee ?? 0),
-      status: "awaiting_payment", notes: a.notes, source: "chat", chat: a.chat?.slice(0, 20000),
-    });
-    await moveStock(ctx, items, -1);
-    return id;
+    return (await insertOrder(ctx, shop, a))._id;
   },
 });
 
@@ -51,6 +36,7 @@ export const setStatus = mutation({
     if (!o || o.shopId !== shop._id) throw new Error("Order not found");
     if (status === "cancelled" && o.status !== "cancelled") await moveStock(ctx, o.items, 1);
     await ctx.db.patch(id, { status });
+    await tellCustomer(ctx, { ...o, status }, shop);
   },
 });
 
@@ -63,6 +49,7 @@ export const markPaid = mutation({
     const dup = await ctx.db.query("payments").withIndex("by_code", (q) => q.eq("code", payment.code)).unique();
     if (dup?.orderId && dup.orderId !== id) throw new Error("That M-Pesa code is already used on another order");
     await ctx.db.patch(id, { status: "paid", payment });
+    await tellCustomer(ctx, { ...o, status: "paid", payment }, shop);
     if (dup) await ctx.db.patch(dup._id, { orderId: id });
     else await ctx.db.insert("payments", { shopId: shop._id, code: payment.code, amount: payment.amount, payer: payment.payer, phone: payment.phone, orderId: id });
   },
@@ -132,7 +119,24 @@ export const recordWebhookPayment = internalMutation({
       (same.length === 1 ? same[0] : undefined);
     await ctx.db.insert("payments", { shopId: shop._id, code: a.code, amount: a.amount, payer: a.payer, phone: a.phone, billRef: ref || undefined, orderId: match?._id });
     if (match && match.total - a.amount < 0.5) {
-      await ctx.db.patch(match._id, { status: "paid", payment: { code: a.code, amount: a.amount, payer: a.payer, phone: a.phone, at: new Date().toISOString() } });
+      const payment = { code: a.code, amount: a.amount, payer: a.payer, phone: a.phone, at: new Date().toISOString() };
+      await ctx.db.patch(match._id, { status: "paid", payment });
+      await tellCustomer(ctx, { ...match, status: "paid", payment }, shop);
     }
   },
 });
+
+/**
+ * When an order came from a chat, ChatDuka tells the customer as it moves along,
+ * so the owner doesn't have to: payment received, on the way, delivered.
+ */
+async function tellCustomer(ctx: MutationCtx, o: Doc<"orders">, shop: Doc<"shops">) {
+  if (!o.conversationId) return;
+  const order = { ...o, id: o._id, createdAt: "", updatedAt: "" } as any;
+  const text =
+    o.status === "paid" ? templates.paid(shop as any, order) :
+    o.status === "out_for_delivery" ? templates.out(shop as any, order) :
+    o.status === "delivered" ? templates.delivered(shop as any, order) : null;
+  if (!text) return;
+  await postBotMessage(ctx, o.conversationId, text);
+}

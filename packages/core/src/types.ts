@@ -41,6 +41,10 @@ export interface Shop {
   mpesaAccount?: string;
   deliveryAreas: DeliveryArea[];
   currency: string;
+  /** Automatic replies to customers. Missing means on. */
+  autoReply?: boolean;
+  /** WhatsApp Business Platform phone number ID, set when the shop connects WhatsApp. */
+  waPhoneNumberId?: string;
 }
 
 export interface Product {
@@ -84,6 +88,8 @@ export interface Order {
   notes?: string;
   source: "chat" | "storefront" | "manual";
   chat?: string;
+  /** The chat ChatDuka took this order in, if any. */
+  conversationId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -95,4 +101,25 @@ export interface ParsedOrder {
   items: { productId: string; qty: number }[];
   unmatched: string[];
   notes?: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: "customer" | "bot" | "owner";
+  text: string;
+  at: string;
+  failed?: boolean;
+}
+
+export interface Conversation {
+  id: string;
+  channel: "whatsapp" | "instagram" | "web";
+  contact: string;
+  name?: string;
+  autoReply: boolean;
+  needsOwner: boolean;
+  reason?: string;
+  pausedUntil?: number;
+  lastText: string;
+  lastAt: string;
 }

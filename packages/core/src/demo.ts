@@ -1,7 +1,10 @@
-import type { Order, Product, Shop } from "./types";
+import type { ChatMessage, Conversation, Order, Product, Shop } from "./types";
+import { newChatState, type ChatState } from "./agent";
+
+export type DemoConversation = Conversation & { state: ChatState; messages: ChatMessage[] };
 
 /** Sample shop so the app opens mid-use. Replace from Settings and Catalog. */
-export function demoData(): { shop: Shop; products: Product[]; orders: Order[] } {
+export function demoData(): { shop: Shop; products: Product[]; orders: Order[]; conversations: DemoConversation[] } {
   const shop: Shop = {
     id: "demo",
     slug: "demo",
@@ -51,5 +54,33 @@ export function demoData(): { shop: Shop; products: Product[]; orders: Order[] }
     order("o3", "CD-1002", "Akinyi Odhiambo", "254733444555", [["p3", 1], ["p6", 4]], "Ngong Road", "out_for_delivery", 140),
     order("o4", "CD-1001", "Kevin Mwangi", "254711000999", [["p5", 2]], "CBD", "delivered", 300),
   ];
-  return { shop, products, orders };
+  orders[0].conversationId = "c1";
+  const msg = (id: string, role: ChatMessage["role"], text: string, mins: number): ChatMessage => ({ id, role, text, at: at(mins) });
+  const conversations: DemoConversation[] = [
+    {
+      id: "c2", channel: "whatsapp", contact: "254798765432", name: "Peter Kamau", autoReply: true, needsOwner: true,
+      reason: "ChatDuka couldn't understand the customer", lastText: "Can you write a name on it and add a candle?", lastAt: at(4),
+      state: { ...newChatState(), misses: 0 },
+      messages: [
+        msg("m6", "customer", "Do you make cakes for a 30th birthday?", 6),
+        msg("m7", "bot", "Sorry, I didn't quite get that. Tell me the item and how many, like \"2 mango cakes\", or send \"menu\".", 6),
+        msg("m8", "customer", "Can you write a name on it and add a candle?", 4),
+        msg("m9", "bot", "No problem, I've let the team at Mama Njeri Bakes know. Someone will reply to you here shortly.", 4),
+      ],
+    },
+    {
+      id: "c1", channel: "whatsapp", contact: "254712345678", name: "Jane Wanjiru", autoReply: true, needsOwner: false,
+      lastText: "Thank you! Your order CD-1004 is confirmed.", lastAt: at(25),
+      state: { ...newChatState(), stage: "awaiting_payment", cart: [{ productId: "p1", qty: 1 }, { productId: "p5", qty: 1 }], area: "Kilimani", name: "Jane Wanjiru", orderCode: "CD-1004" },
+      messages: [
+        msg("m1", "customer", "Hi, one black sesame cake and a banana bread please", 27),
+        msg("m2", "bot", "Got it:\n• 1 x Black sesame cake: KSh 1,500\n• 1 x Banana bread: KSh 650\nTotal: KSh 2,150\n\nWhere should we deliver? We deliver to Westlands (KSh 200), Kilimani (KSh 250), Ngong Road (KSh 300), CBD (KSh 150). Or you can pick up.", 27),
+        msg("m3", "customer", "Kilimani", 26),
+        msg("m4", "bot", "Here's your order:\n• 1 x Black sesame cake: KSh 1,500\n• 1 x Banana bread: KSh 650\n• Delivery (Kilimani): KSh 250\nTotal: KSh 2,400\n\nReply YES to confirm.", 26),
+        msg("m5", "customer", "yes", 25),
+        msg("m5b", "bot", "Thank you! Your order CD-1004 is confirmed.\nPlease pay KSh 2,400 via M-Pesa Buy Goods, Till 123456. Once you've paid, send the M-Pesa message here and I'll confirm it.", 25),
+      ],
+    },
+  ];
+  return { shop, products, orders, conversations };
 }

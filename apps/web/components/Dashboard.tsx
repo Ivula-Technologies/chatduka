@@ -15,10 +15,13 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import Chats from "@/components/Chats";
 
 export default function Dashboard({ api, account }: { api: ShopApi; account?: React.ReactNode }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const open = api.orders.find((o) => o.id === openId) ?? null;
+  const needYou = api.conversations.filter((c) => c.needsOwner).length;
+  const answering = api.shop.autoReply !== false;
 
   return (
     <div className="min-h-screen">
@@ -28,7 +31,11 @@ export default function Dashboard({ api, account }: { api: ShopApi; account?: Re
             <p className="font-display text-xl">ChatDuka</p>
             <h1 className="font-display text-4xl leading-none sm:text-5xl">{api.shop.name}</h1>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="bg-primary-foreground/15 flex items-center gap-2 rounded-md px-3 py-2 text-sm font-semibold">
+              <input type="checkbox" className="size-4 accent-white" checked={answering} onChange={(e) => api.setShopAutoReply(e.target.checked)} />
+              {answering ? "ChatDuka is answering customers" : "ChatDuka is off"}
+            </label>
             <Button asChild variant="secondary">
               <a href={`/s/${api.shop.slug}`} target="_blank" rel="noreferrer"><ExternalLink /> Catalog link</a>
             </Button>
@@ -41,13 +48,15 @@ export default function Dashboard({ api, account }: { api: ShopApi; account?: Re
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-6">
-        <Tabs defaultValue="orders">
+        <Tabs defaultValue="chats">
           <TabsList className="mb-4">
+            <TabsTrigger value="chats">Chats{needYou > 0 && <Badge variant="destructive" className="ml-1">{needYou}</Badge>}</TabsTrigger>
             <TabsTrigger value="orders">Orders</TabsTrigger>
             <TabsTrigger value="catalog">Catalog</TabsTrigger>
             <TabsTrigger value="payments">Payments</TabsTrigger>
             <TabsTrigger value="settings">Settings</TabsTrigger>
           </TabsList>
+          <TabsContent value="chats"><Chats api={api} /></TabsContent>
           <TabsContent value="orders"><Orders api={api} onOpen={(o) => setOpenId(o.id)} /></TabsContent>
           <TabsContent value="catalog"><Catalog api={api} /></TabsContent>
           <TabsContent value="payments"><Payments api={api} /></TabsContent>
@@ -77,7 +86,6 @@ function Orders({ api, onOpen }: { api: ShopApi; onOpen: (o: Order) => void }) {
         <Stat label={`Unpaid (${owed.length})`} value={money(owed.reduce((s, o) => s + o.total, 0), cur)} accent />
         <Stat label="To deliver" value={String(toDeliver)} />
       </div>
-      <PasteChat api={api} onCreated={(id) => { const o = api.orders.find((x) => x.id === id); if (o) onOpen(o); }} />
       <div className="flex snap-x gap-3 overflow-x-auto pb-2">
         {STATUS_FLOW.map((st) => {
           const list = data.orders.filter((o) => o.status === st);
@@ -100,6 +108,10 @@ function Orders({ api, onOpen }: { api: ShopApi; onOpen: (o: Order) => void }) {
           );
         })}
       </div>
+      <details className="rounded-xl border p-3">
+        <summary className="cursor-pointer font-semibold">Got an order in a chat ChatDuka doesn&apos;t see? Paste it</summary>
+        <div className="mt-3"><PasteChat api={api} onCreated={(id) => { const o = api.orders.find((x) => x.id === id); if (o) onOpen(o); }} /></div>
+      </details>
     </div>
   );
 }
@@ -197,7 +209,7 @@ function PasteChat({ api, onCreated }: { api: ShopApi; onCreated: (id: string) =
 
 function OrderSheet({ order, shop, onClose, api }: { order: Order | null; shop: Shop; onClose: () => void; api: ShopApi }) {
   const [sure, setSure] = useState(false);
-  useEffect(() => setSure(false), [order?.id]);
+  useEffect(() => { setSure(false); }, [order?.id]);
   if (!order) return <Sheet open={false} onOpenChange={onClose} />;
   const idx = STATUS_FLOW.indexOf(order.status);
   const next = idx >= 0 && idx < STATUS_FLOW.length - 1 ? STATUS_FLOW[idx + 1] : null;
@@ -232,7 +244,10 @@ function OrderSheet({ order, shop, onClose, api }: { order: Order | null; shop: 
               </Button>
             )}
           </div>
-          <h3 className="font-semibold">Replies</h3>
+          {order.conversationId && <p className="text-muted-foreground text-sm">ChatDuka messages {order.customer.split(" ")[0]} when the payment comes in and when you move this order along.</p>}
+          <details open={!order.conversationId}>
+          <summary className="cursor-pointer font-semibold">Send a message yourself</summary>
+          <div className="mt-2 grid gap-2">
           {replies.map(([label, text]) => (
             <Card key={label} className="gap-2 py-3">
               <CardContent className="grid gap-2 px-3">
@@ -249,6 +264,8 @@ function OrderSheet({ order, shop, onClose, api }: { order: Order | null; shop: 
               </CardContent>
             </Card>
           ))}
+          </div>
+          </details>
           {order.chat && (<details><summary className="cursor-pointer">Original chat</summary><pre className="text-muted-foreground mt-2 text-sm whitespace-pre-wrap">{order.chat}</pre></details>)}
         </div>
       </SheetContent>
@@ -366,7 +383,7 @@ function Settings({ shop, onSave }: { shop: Shop; onSave: (s: Shop) => Promise<v
   const [areas, setAreas] = useState(shop.deliveryAreas.map((a) => `${a.name} - ${a.fee}`).join("\n"));
   const [saved, setSaved] = useState(false);
   const [err, setErr] = useState("");
-  const field = (k: "name" | "slug" | "whatsapp" | "mpesaNumber" | "mpesaAccount", label: string) => (
+  const field = (k: "name" | "slug" | "whatsapp" | "mpesaNumber" | "mpesaAccount" | "waPhoneNumberId", label: string) => (
     <div className="grid gap-2">
       <Label htmlFor={`s-${k}`}>{label}</Label>
       <Input id={`s-${k}`} value={String(s[k] ?? "")} onChange={(e) => setS({ ...s, [k]: e.target.value })} />
@@ -398,6 +415,10 @@ function Settings({ shop, onSave }: { shop: Shop; onSave: (s: Shop) => Promise<v
           <div className="grid gap-2">
             <Label htmlFor="s-areas">Delivery areas, one per line as Area - fee</Label>
             <Textarea id="s-areas" className="min-h-28" value={areas} onChange={(e) => setAreas(e.target.value)} />
+          </div>
+          <div className="grid gap-1">
+            {field("waPhoneNumberId", "WhatsApp Business Platform phone number ID")}
+            <p className="text-muted-foreground text-sm">From WhatsApp Manager, under your number. Leave blank until your number is connected; the test chat works without it.</p>
           </div>
           <div className="flex items-center gap-3"><Button type="submit">Save</Button>{saved && <span className="text-whatsapp">Saved</span>}{err && <span className="text-destructive">{err}</span>}</div>
         </form>
