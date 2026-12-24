@@ -1,0 +1,15 @@
+{
+  "node": {
+    "005fa4b6c186831f1c56c191f732fcd772b4eab32b": {
+      "workers": {
+        "app/s/[slug]/page": {
+          "moduleId": 75846,
+          "async": false
+        }
+      },
+      "exportedName": "invalidateCacheAction",
+      "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/server-actions.js"
+    }
+  },
+  "edge": {}
+}

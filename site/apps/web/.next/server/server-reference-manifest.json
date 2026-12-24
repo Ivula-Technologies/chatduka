@@ -1,0 +1,28 @@
+{
+  "node": {
+    "005fa4b6c186831f1c56c191f732fcd772b4eab32b": {
+      "workers": {
+        "app/_not-found/page": {
+          "moduleId": 51112,
+          "async": false
+        },
+        "app/dashboard/page": {
+          "moduleId": 59492,
+          "async": false
+        },
+        "app/page": {
+          "moduleId": 3620,
+          "async": false
+        },
+        "app/s/[slug]/page": {
+          "moduleId": 75846,
+          "async": false
+        }
+      },
+      "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/server-actions.js",
+      "exportedName": "invalidateCacheAction"
+    }
+  },
+  "edge": {},
+  "encryptionKey": "29AGE1j2v7WrfTAzLFgJsy/s/cFjQ5oNOy8i+jhmuwY="
+}
