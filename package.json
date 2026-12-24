@@ -2,7 +2,10 @@
   "name": "chatduka",
   "version": "0.1.0",
   "private": true,
-  "workspaces": ["apps/*", "packages/*"],
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "dev:backend": "convex dev",
     "dev:web": "npm run dev -w apps/web",
@@ -16,6 +19,8 @@
     "convex": "^1.52.0"
   },
   "devDependencies": {
+    "@edge-runtime/vm": "^5.0.0",
+    "convex-test": "^0.0.76",
     "typescript": "^5.9.3",
     "vitest": "^4.1.0"
   }

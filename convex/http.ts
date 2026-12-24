@@ -1,12 +1,13 @@
 import { httpRouter } from "convex/server";
 import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
+import { hmacHex, sameText } from "./sign";
 
 const http = httpRouter();
 
 /**
- * Safaricom Daraja C2B confirmation URL. Register for the shop's Till/Paybill:
- *   https://<deployment>.convex.site/mpesa/confirmation?shop=<slug>&secret=<MPESA_WEBHOOK_SECRET>
+ * Safaricom Daraja C2B confirmation URL. Each shop's Till/Paybill has its own, from shops:mpesaUrl.
+ * The key is tied to the shop, so one shop's address can't confirm another shop's payments.
  */
 http.route({
   path: "/mpesa/confirmation",
@@ -14,13 +15,14 @@ http.route({
   handler: httpAction(async (ctx, req) => {
     const url = new URL(req.url);
     const secret = process.env.MPESA_WEBHOOK_SECRET;
-    if (!secret || url.searchParams.get("secret") !== secret) {
+    const shopId = url.searchParams.get("shop") ?? "";
+    if (!secret || !sameText(await hmacHex(secret, `mpesa:${shopId}`), url.searchParams.get("key") ?? "")) {
       return Response.json({ ResultCode: 1, ResultDesc: "Rejected" }, { status: 401 });
     }
     const b: any = await req.json().catch(() => ({}));
     if (b.TransID && b.TransAmount) {
       await ctx.runMutation(internal.orders.recordWebhookPayment, {
-        slug: url.searchParams.get("shop") ?? "",
+        shopId,
         code: String(b.TransID),
         amount: Number(b.TransAmount),
         payer: [b.FirstName, b.MiddleName, b.LastName].filter(Boolean).join(" ") || undefined,
@@ -93,14 +95,7 @@ http.route({
 
 async function validSignature(secret: string, raw: string, header: string | null) {
   if (!header?.startsWith("sha256=")) return false;
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(raw)));
-  const hex = [...sig].map((b) => b.toString(16).padStart(2, "0")).join("");
-  const given = header.slice(7);
-  if (given.length !== hex.length) return false;
-  let diff = 0;
-  for (let i = 0; i < hex.length; i++) diff |= hex.charCodeAt(i) ^ given.charCodeAt(i);
-  return diff === 0;
+  return sameText(await hmacHex(secret, raw), header.slice(7));
 }
 
 export default http;

@@ -12,6 +12,7 @@ import type * as inbox from "../inbox.js";
 import type * as orders from "../orders.js";
 import type * as products from "../products.js";
 import type * as shops from "../shops.js";
+import type * as sign from "../sign.js";
 import type { ApiFromModules, FilterApi, FunctionReference } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
@@ -25,6 +26,7 @@ declare const fullApi: ApiFromModules<{
   orders: typeof orders;
   products: typeof products;
   shops: typeof shops;
+  sign: typeof sign;
 }>;
 export declare const api: FilterApi<typeof fullApi, FunctionReference<any, "public">>;
 export declare const internal: FilterApi<typeof fullApi, FunctionReference<any, "internal">>;

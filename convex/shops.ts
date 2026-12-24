@@ -1,7 +1,9 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internalAction, internalQuery, mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
 import { areaV } from "./schema";
 import { myShop, requireShop } from "./helpers";
+import { hmacHex } from "./sign";
 
 export const mine = query({ args: {}, handler: (ctx) => myShop(ctx) });
 
@@ -13,10 +15,14 @@ export const ensure = mutation({
     if (!identity) throw new Error("Not signed in");
     const existing = await myShop(ctx);
     if (existing) return existing._id;
+    // Two accounts can end in the same letters, and a shared link would break both shops.
+    const base = "shop-" + identity.subject.slice(-6).toLowerCase().replace(/[^a-z0-9]/g, "");
+    let slug = base;
+    for (let n = 2; await ctx.db.query("shops").withIndex("by_slug", (q) => q.eq("slug", slug)).first(); n++) slug = `${base}-${n}`;
     return await ctx.db.insert("shops", {
       ownerId: identity.subject,
       ownerEmail: identity.email,
-      slug: "shop-" + identity.subject.slice(-6).toLowerCase(),
+      slug,
       name: "My shop",
       whatsapp: "",
       mpesaType: "till",
@@ -45,6 +51,27 @@ export const update = mutation({
       if (other && other._id !== shop._id) throw new Error("That WhatsApp number is connected to another shop");
     }
     await ctx.db.patch(shop._id, { ...args, waPhoneNumberId: wa, slug, currency: args.currency ?? shop.currency });
+  },
+});
+
+export const idForSlug = internalQuery({
+  args: { slug: v.string() },
+  handler: async (ctx, { slug }) => (await ctx.db.query("shops").withIndex("by_slug", (q) => q.eq("slug", slug)).unique())?._id ?? null,
+});
+
+/**
+ * The M-Pesa confirmation address for one shop, to register in Safaricom Daraja:
+ *   npx convex run --prod shops:mpesaUrl '{"slug":"<catalog link name>"}'
+ * Its key works for that shop only, and it keeps working if the shop changes its catalog link.
+ */
+export const mpesaUrl = internalAction({
+  args: { slug: v.string() },
+  handler: async (ctx, { slug }): Promise<string> => {
+    const secret = process.env.MPESA_WEBHOOK_SECRET;
+    if (!secret) throw new Error("Set MPESA_WEBHOOK_SECRET first");
+    const shopId = await ctx.runQuery(internal.shops.idForSlug, { slug });
+    if (!shopId) throw new Error("Shop not found");
+    return `${process.env.CONVEX_SITE_URL}/mpesa/confirmation?shop=${shopId}&key=${await hmacHex(secret, `mpesa:${shopId}`)}`;
   },
 });
 
