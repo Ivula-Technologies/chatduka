@@ -59,19 +59,19 @@ export default function Chats({ api }: { api: ShopApi }) {
 
   return (
     <div className="grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
-      <aside className="grid content-start gap-2">
+      <aside className="grid min-w-0 content-start gap-2">
         <Card className="py-3">
           <CardContent className="grid gap-2 px-3">
             <p className="text-sm font-semibold">Try it as a customer</p>
             <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void sendTest(); }}>
-              <Input value={test} onChange={(e) => setTest(e.target.value)} placeholder="Nataka banana bread mbili…" aria-label="Message as a customer" />
+              <Input className="min-w-0" value={test} onChange={(e) => setTest(e.target.value)} placeholder="Nataka banana bread mbili…" aria-label="Message as a customer" />
               <Button type="submit" size="icon" disabled={busy || !test.trim()} aria-label="Send"><Send /></Button>
             </form>
           </CardContent>
         </Card>
         {sorted.map((c) => (
           <button key={c.id} onClick={() => setOpenId(c.id)}
-            className={`bg-card rounded-xl border p-3 text-left transition-colors ${c.id === openId ? "border-primary" : "hover:border-primary/50"}`}>
+            className={`bg-card min-w-0 overflow-hidden rounded-xl border p-3 text-left transition-colors ${c.id === openId ? "border-primary" : "hover:border-primary/50"}`}>
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold">{c.name || `+${c.contact}`}</span>
               {c.needsOwner ? <Badge variant="destructive">Needs you</Badge>
@@ -86,7 +86,7 @@ export default function Chats({ api }: { api: ShopApi }) {
       </aside>
 
       {open ? (
-        <section className="grid min-h-[60vh] grid-rows-[auto_1fr_auto] gap-3 rounded-xl border p-3">
+        <section className="grid min-h-[60vh] min-w-0 grid-rows-[auto_1fr_auto] gap-3 rounded-xl border p-3">
           <header className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-display text-2xl leading-none">{open.name || `+${open.contact}`}</h2>
