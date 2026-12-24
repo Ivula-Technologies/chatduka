@@ -25,11 +25,17 @@ const fs = require("fs"), here = JSON.stringify(process.cwd()).slice(1, -1);
 for (const f of process.argv.slice(1)) fs.writeFileSync(f, fs.readFileSync(f, "utf8").split(here).join("."));
 ' "$app/site/apps/web/server.js" "$app/site/apps/web/.next/required-server-files.json"
 # HOSTNAME=127.0.0.1 makes Next.js send requests round in a loop, so use its default.
-echo 'delete process.env.HOSTNAME; require("./site/apps/web/server.js");' > "$app/server.js"
+cat > "$app/server.js" <<'EOF'
+// cPanel's restart button can leave the old process serving old pages. So when a pull
+// brings a new build, wait for it to finish and stop: the next visit starts the new one.
+require("fs").watchFile(__dirname + "/site/apps/web/.next/BUILD_ID", { interval: 5000 }, () => setTimeout(process.exit, 10000));
+delete process.env.HOSTNAME;
+require("./site/apps/web/server.js");
+EOF
 # Files cPanel makes in the application root.
 printf '%s\n' /node_modules /tmp /public /.htaccess /stderr.log > "$app/.gitignore"
 git -C "$app" add .gitignore server.js
 git -C "$app" -c core.autocrlf=false -c core.longpaths=true add -f site
 git -C "$app" commit -qm "Website built from $source"
 git -C "$app" push -q origin HEAD:refs/heads/cpanel
-echo "Pushed. In cPanel: Git Version Control > chatduka > Pull or Deploy > Update from Remote, then restart the Node.js app."
+echo "Pushed. In cPanel: Git Version Control > chatduka > Pull or Deploy > Update from Remote. The site switches over within about 20 seconds."
