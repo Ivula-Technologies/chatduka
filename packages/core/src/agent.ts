@@ -1,5 +1,7 @@
 import type { Product, Shop } from "./types";
 import { parseChat } from "./parser";
+import { respondServices } from "./services";
+import { suggestReply } from "./suggest";
 import { parseMpesaSms } from "./mpesa";
 import { money } from "./messages";
 
@@ -24,13 +26,15 @@ export interface ChatState {
   misses: number;
   /** Products named in the last message that named any, so "I want 2" knows which. */
   focus?: string[];
+  /** Services: the booking ChatDuka is taking, and which of its questions comes next. */
+  booking?: { serviceId: string; step: number; answers: string[]; withName?: boolean };
 }
 
 export const newChatState = (): ChatState => ({ stage: "open", cart: [], lang: "en", misses: 0 });
 
 export type AgentAction =
-  | { type: "create_order"; customer: string; phone?: string; area?: string; items: { productId: string; qty: number }[] }
-  | { type: "handoff"; reason: string }
+  | { type: "create_order"; customer: string; phone?: string; area?: string; items: { productId: string; qty: number }[]; kind?: "enquiry"; notes?: string }
+  | { type: "handoff"; reason: string; suggestion?: string }
   | { type: "payment_claimed"; code: string; amount: number; orderCode?: string };
 
 export interface AgentResult {
@@ -54,17 +58,17 @@ export interface AgentInput {
 const SW_WORDS = /\b(habari|mambo|niaje|sasa|nataka|naomba|nipe|bei|ngapi|asante|sawa|ndiyo|ndio|tafadhali|je|una|mna|leo|kesho|nitachukua|tuma|lete|kiasi|hapana|sitaki|futa|karibu|shikamoo|vipi|poa|mzigo|nauli|mtu|binadamu)\b/;
 const EN_WORDS = /\b(hi|hello|hey|please|want|need|how|much|price|yes|order|deliver|delivery|thanks|thank|would|like|send|can|i'd|i'll)\b/;
 
-const HANDOFF = /\b(human|person|real person|agent|owner|manager|speak to|talk to|call me|complain|complaint|refund|wrong|bad|late|broken|spoilt|spoiled|mtu|binadamu|mwenye duka|nipigie|nataka kuongea|malalamiko|mbaya|imeharibika)\b/;
-const GREET = /^(hi|hello|hey|habari|mambo|niaje|sasa|vipi|good (morning|afternoon|evening)|hujambo|shikamoo|salaam?)\b/;
-const MENU = /\b(menu|price ?list|prices|catalog(ue)?|what do you (have|sell)|una nini|mna nini|bidhaa|list)\b/;
-const PRICE_Q = /\b(how much|price|cost|bei|ngapi|kiasi gani|costs)\b/;
+export const HANDOFF = /\b(human|person|real person|agent|owner|manager|speak to|talk to|call me|complain|complaint|refund|wrong|bad|late|broken|spoilt|spoiled|mtu|binadamu|mwenye duka|nipigie|nataka kuongea|malalamiko|mbaya|imeharibika)\b/;
+export const GREET = /^(hi|hello|hey|habari|mambo|niaje|sasa|vipi|good (morning|afternoon|evening)|hujambo|shikamoo|salaam?)\b/;
+export const MENU = /\b(menu|price ?list|prices|catalog(ue)?|what do you (have|sell)|una nini|mna nini|bidhaa|list)\b/;
+export const PRICE_Q = /\b(how much|price|cost|bei|ngapi|kiasi gani|costs)\b/;
 const ORDER_INTENT = /\b(want|need|order|i'?d like|i'?ll take|send|deliver|get me|buy|nataka|naomba|nipe|niletee|lete|tuma|nunua|nichukulie)\b/;
-const YES = /^(yes|yeah|yep|yup|ok|okay|sure|confirm|confirmed|go ahead|place it|place order|done|ndiyo|ndio|sawa|poa|safi|haya|thibitisha|👍)\b/;
-const NO = /^(no|nope|not now|hapana|la)\b/;
-const CANCEL = /\b(cancel|never ?mind|forget it|remove all|clear|futa|sitaki|acha)\b/;
+export const YES = /^(yes|yeah|yep|yup|ok|okay|sure|confirm|confirmed|go ahead|place it|place order|done|ndiyo|ndio|sawa|poa|safi|haya|thibitisha|👍)\b/;
+export const NO = /^(no|nope|not now|hapana|la)\b/;
+export const CANCEL = /\b(cancel|never ?mind|forget it|remove all|clear|futa|sitaki|acha)\b/;
 const PICKUP = /\b(pick ?up|collect|i'?ll come|nitachukua|nitakuja|nitapitia)\b/;
 const DELIVERY_Q = /\b(deliver|delivery|where do you|location|mnafika|mnaleta|mnapeleka|nauli|wapi)\b/;
-const THANKS = /^(thanks|thank you|asante|shukran|ok thanks|sawa asante)\b/;
+export const THANKS = /^(thanks|thank you|asante|shukran|ok thanks|sawa asante)\b/;
 const QTY_WORDS: Record<string, number> = {
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, dozen: 12,
   moja: 1, mbili: 2, tatu: 3, nne: 4, tano: 5, sita: 6, saba: 7, nane: 8, tisa: 9, kumi: 10,
@@ -156,6 +160,7 @@ function priceRows(shop: Shop, products: Product[], l: Lang) {
 
 /** One customer message in, the shop's reply out. */
 export function respond(input: AgentInput): AgentResult {
+  if (input.shop.kind === "services") return respondServices(input);
   const { shop, products } = input;
   const raw = input.text.trim().slice(0, 2000);
   const t = raw.toLowerCase();
@@ -163,7 +168,11 @@ export function respond(input: AgentInput): AgentResult {
   const l = st.lang;
   const actions: AgentAction[] = [];
   const done = (reply: string): AgentResult => ({ reply, state: st, actions });
-  const handoff = (reason: string) => { actions.push({ type: "handoff", reason }); st.misses = 0; return done(S.handoff(shop, l)); };
+  const handoff = (reason: string) => {
+    actions.push({ type: "handoff", reason, suggestion: suggestReply({ shop, reason, lang: l, name: st.name || input.contactName, orderCode: st.orderCode }) });
+    st.misses = 0;
+    return done(S.handoff(shop, l));
+  };
   const active = products.filter((p) => p.active);
 
   if (!raw) return done(S.miss(l));

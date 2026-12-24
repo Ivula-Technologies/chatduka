@@ -64,7 +64,7 @@ describe("respond", () => {
 
   it("hands over when the customer asks for a person", () => {
     const [r] = chat(["can I talk to a real person"]);
-    expect(r.actions).toEqual([{ type: "handoff", reason: "Customer asked for a person" }]);
+    expect(r.actions).toMatchObject([{ type: "handoff", reason: "Customer asked for a person" }]);
   });
 
   it("hands over after two messages it can't read", () => {

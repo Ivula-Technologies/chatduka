@@ -3,7 +3,7 @@ import { action, internalAction, internalMutation, internalQuery } from "./_gene
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
-  newChatState, respond, withOrderCode,
+  newChatState, respond, suggestReply, withOrderCode,
   type AgentResult, type ChatState, type Product, type Shop,
 } from "@chatduka/core";
 import { channelV } from "./schema";
@@ -20,9 +20,11 @@ import { insertOrder, postBotMessage } from "./helpers";
 const toShop = (s: Doc<"shops">): Shop => ({
   id: s._id, slug: s.slug, name: s.name, whatsapp: s.whatsapp, mpesaType: s.mpesaType,
   mpesaNumber: s.mpesaNumber, mpesaAccount: s.mpesaAccount, deliveryAreas: s.deliveryAreas, currency: s.currency,
+  kind: s.kind, about: s.about,
 });
 const toProduct = (p: Doc<"products">): Product => ({
   id: p._id, shopId: p.shopId, name: p.name, price: p.price, stock: p.stock, aliases: p.aliases, active: p.active,
+  unit: p.unit, fromPrice: p.fromPrice, quote: p.quote, details: p.details, start: p.start, asks: p.asks,
 });
 
 /** Saves an incoming message. Returns the chat to answer, or null when ChatDuka should stay quiet. */
@@ -53,7 +55,9 @@ export const ingest = internalMutation({
 
     // Photos, voice notes and the like go to the owner.
     if (a.media) {
-      await ctx.db.patch(conv._id, { needsOwner: true, reason: `Customer sent a ${a.media}` });
+      const reason = `Customer sent a ${a.media}`;
+      const suggestion = suggestReply({ shop, reason, lang: conv.state?.lang, name: conv.name ?? a.name });
+      await ctx.db.patch(conv._id, { needsOwner: true, reason, suggestion });
       return null;
     }
     const paused = conv.pausedUntil && conv.pausedUntil > Date.now();
@@ -70,8 +74,12 @@ export const context = internalQuery({
     const shop = await ctx.db.get(conv.shopId);
     if (!shop) return null;
     const products = await ctx.db.query("products").withIndex("by_shop", (q) => q.eq("shopId", shop._id)).collect();
-    const last = await ctx.db.query("messages").withIndex("by_conversation", (q) => q.eq("conversationId", conversationId)).order("desc").first();
-    return { conv, shop: toShop(shop), products: products.map(toProduct), text: last?.role === "customer" ? last.text : "" };
+    const recent = await ctx.db.query("messages").withIndex("by_conversation", (q) => q.eq("conversationId", conversationId)).order("desc").take(12);
+    const last = recent[0];
+    return {
+      conv, shop: toShop(shop), products: products.map(toProduct), text: last?.role === "customer" ? last.text : "",
+      recent: recent.reverse().map((m) => ({ role: m.role, text: m.text.slice(0, 800) })),
+    };
   },
 });
 
@@ -82,10 +90,16 @@ export const reply = internalAction({
     const c = await ctx.runQuery(internal.agent.context, { conversationId });
     if (!c || !c.text) return;
     const state: ChatState = { ...newChatState(), ...(c.conv.state ?? {}) };
-    const input = { shop: c.shop, products: c.products, state, text: c.text, contactName: c.conv.name, contactPhone: c.conv.channel === "whatsapp" ? c.conv.contact : undefined };
+    const input = { shop: c.shop, products: c.products, state, text: c.text, contactName: c.conv.channel === "web" ? undefined : c.conv.name, contactPhone: c.conv.channel === "whatsapp" ? c.conv.contact : undefined };
     let result = respond(input);
     if (result.state.misses > state.misses || result.actions.some((x) => x.type === "handoff" && x.reason.startsWith("ChatDuka couldn't"))) {
       result = (await claudeAssist(input, result)) ?? result;
+    }
+    // On a handover, Claude drafts a better reply for the owner to check, when a key is set.
+    const h = result.actions.find((x) => x.type === "handoff");
+    if (h && h.type === "handoff") {
+      const draft = await claudeDraft(input, c.recent, h.reason, h.suggestion);
+      if (draft) result = { ...result, actions: result.actions.map((x) => (x === h ? { ...h, suggestion: draft } : x)) };
     }
     await ctx.runMutation(internal.agent.apply, { conversationId, result });
   },
@@ -103,18 +117,20 @@ export const apply = internalMutation({
     for (const a of r.actions) {
       if (a.type === "create_order") {
         try {
+          const taken = `Taken by ChatDuka on ${conv.channel === "web" ? "the test chat" : conv.channel}`;
           const o = await insertOrder(ctx, shop, {
-            customer: a.customer, phone: a.phone, deliveryArea: a.area, items: a.items, conversationId,
-            notes: `Taken by ChatDuka on ${conv.channel === "web" ? "the test chat" : conv.channel}`,
+            customer: a.customer, phone: a.phone, deliveryArea: a.area, items: a.items, conversationId, kind: a.kind,
+            notes: [a.notes, taken].filter(Boolean).join("\n"),
           });
           state.orderCode = o.code;
           text = withOrderCode(text, o.code);
         } catch {
-          await ctx.db.patch(conversationId, { needsOwner: true, reason: "Couldn't create the order (stock may have changed)" });
+          const reason = "Couldn't create the order (stock may have changed)";
+          await ctx.db.patch(conversationId, { needsOwner: true, reason, suggestion: suggestReply({ shop: toShop(shop), reason, lang: state.lang, name: conv.name }) });
           text = state.lang === "sw" ? "Samahani, kuna tatizo kidogo. Mwenye duka atakujibu hivi karibuni." : "Sorry, something went wrong with that order. The shop will reply to you shortly.";
         }
       } else if (a.type === "handoff") {
-        await ctx.db.patch(conversationId, { needsOwner: true, reason: a.reason });
+        await ctx.db.patch(conversationId, { needsOwner: true, reason: a.reason, suggestion: a.suggestion?.slice(0, 2000) });
       } else if (a.type === "payment_claimed") {
         const order = a.orderCode
           ? await ctx.db.query("orders").withIndex("by_shop_code", (q) => q.eq("shopId", shop._id).eq("code", a.orderCode!)).unique()
@@ -187,6 +203,45 @@ async function claudeAssist(input: Parameters<typeof respond>[0], fallback: Agen
   }
 }
 
+/**
+ * Drafts the owner's reply to a chat ChatDuka handed over. The owner sees it in the reply box,
+ * edits it and presses Send; it is never sent on its own. Returns null without a key or on any error.
+ */
+async function claudeDraft(
+  input: Parameters<typeof respond>[0], recent: { role: string; text: string }[], reason: string, fallback?: string,
+): Promise<string | null> {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key) return null;
+  try {
+    const catalog = input.products.filter((p) => p.active).map((p) => ({
+      name: p.name, price: p.price, unit: p.unit, from: p.fromPrice, quote: p.quote, details: p.details,
+      ...(input.shop.kind === "services" ? {} : { inStock: p.stock > 0 }),
+    }));
+    const chat = recent.map((m) => `${m.role === "customer" ? "Client" : m.role === "owner" ? "Owner" : "ChatDuka"}: ${m.text}`).join("\n");
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify({
+        model: process.env.ANTHROPIC_MODEL ?? "claude-haiku-5-5",
+        max_tokens: 300,
+        system:
+          `You draft a WhatsApp reply for the owner of "${input.shop.name}" to check, edit and send themselves. ` +
+          (input.shop.about ? `About the business: ${input.shop.about} ` : "") +
+          "Write as the owner, in the client's language (English or Swahili), in two or three short sentences, warm and plain. " +
+          "Only use facts given here. Never invent prices, dates, availability or promises: where the owner must decide, write ___ for them to fill. " +
+          "Reply with the message text only.",
+        messages: [{ role: "user", content: `Why ChatDuka handed over: ${reason}\nCatalog: ${JSON.stringify(catalog)}\n\nChat so far:\n${chat.slice(-6000)}` }],
+      }),
+    });
+    if (!res.ok) throw new Error(`Anthropic ${res.status}`);
+    const text = String((await res.json()).content?.[0]?.text ?? "").trim();
+    return text ? text.slice(0, 1200) : fallback ?? null;
+  } catch (e) {
+    console.error("agent: Claude draft failed, keeping the template", e);
+    return null;
+  }
+}
+
 /** Finds the shop a WhatsApp number belongs to. */
 export const shopForPhoneNumberId = internalQuery({
   args: { phoneNumberId: v.string() },
@@ -206,6 +261,6 @@ export const ownerEcho = internalMutation({
       .withIndex("by_contact", (q) => q.eq("shopId", a.shopId).eq("channel", "whatsapp").eq("contact", a.contact)).unique();
     if (!conv) return;
     await ctx.db.insert("messages", { conversationId: conv._id, shopId: a.shopId, role: "owner", text: a.text, externalId: a.externalId });
-    await ctx.db.patch(conv._id, { lastText: a.text, lastAt: Date.now(), pausedUntil: Date.now() + 2 * 3600_000, needsOwner: false, reason: undefined });
+    await ctx.db.patch(conv._id, { lastText: a.text, lastAt: Date.now(), pausedUntil: Date.now() + 2 * 3600_000, needsOwner: false, reason: undefined, suggestion: undefined });
   },
 });

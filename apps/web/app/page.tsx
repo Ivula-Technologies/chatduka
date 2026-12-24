@@ -16,6 +16,10 @@ export default function Home() {
         <p className="mt-4 text-lg font-semibold">
           <Link href="/try" className="underline underline-offset-4">Chat with a sample shop and see it work →</Link>
         </p>
+        <p className="mt-2 max-w-xl opacity-90">
+          Sell services instead, like classes, websites or hair? ChatDuka answers what each costs, asks your questions and takes the booking.{" "}
+          <Link href="/try?sample=services" className="underline underline-offset-4">Try a sample salon</Link>
+        </p>
         <div className="mt-10 flex flex-wrap gap-3">
           <Button asChild variant="secondary" size="lg"><Link href="/dashboard">Open the shop counter</Link></Button>
           <Button asChild variant="outline" size="lg" className="text-foreground"><Link href="/s/demo">See the customer catalog</Link></Button>

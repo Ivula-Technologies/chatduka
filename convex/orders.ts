@@ -34,7 +34,7 @@ export const setStatus = mutation({
     const shop = await requireShop(ctx);
     const o = await ctx.db.get(id);
     if (!o || o.shopId !== shop._id) throw new Error("Order not found");
-    if (status === "cancelled" && o.status !== "cancelled") await moveStock(ctx, o.items, 1);
+    if (status === "cancelled" && o.status !== "cancelled" && o.kind !== "enquiry") await moveStock(ctx, o.items, 1);
     await ctx.db.patch(id, { status });
     await tellCustomer(ctx, { ...o, status }, shop);
   },
@@ -131,7 +131,7 @@ export const recordWebhookPayment = internalMutation({
  * so the owner doesn't have to: payment received, on the way, delivered.
  */
 async function tellCustomer(ctx: MutationCtx, o: Doc<"orders">, shop: Doc<"shops">) {
-  if (!o.conversationId) return;
+  if (!o.conversationId || o.kind === "enquiry") return;
   const order = { ...o, id: o._id, createdAt: "", updatedAt: "" } as any;
   const text =
     o.status === "paid" ? templates.paid(shop as any, order) :

@@ -71,6 +71,28 @@ Meta charges per reply sent through the platform (since 1 October 2026, after 1,
 
 Instagram: chats, the inbox and the engine already take a channel; sending is the next adapter in `convex/channels.ts`.
 
+## Services businesses
+
+In Settings, set **What ChatDuka answers for** to **Services** for a business that sells classes, websites, hosting, repairs or appointments instead of stock. The Catalog tab becomes **Services**: each service has a price (or none, for free), what the price is per, whether it's a starting price, whether it **needs a quote**, a sentence on what the client gets, how to start, and the questions ChatDuka asks before passing a booking on.
+
+ChatDuka then says what each service costs and how to start, asks the business's own questions (and the client's name if WhatsApp didn't give one), and puts the booking on the **Bookings** board as New with the client's answers. A service that needs a quote goes to the owner as **Needs you**.
+
+Whenever ChatDuka hands a chat over, in either version, it drafts a **suggested reply** the owner can use, change and send. Blanks (`___`) mark what only the owner can fill in, like a quoted price, and Send stays off until they're filled. With `ANTHROPIC_API_KEY` set, Claude writes the draft from the chat and the catalog; without it, ChatDuka uses a short template. Nothing is ever sent without the owner pressing Send.
+
+Try it at `/try?sample=services` (a sample salon).
+
+### A separate WhatsApp number
+
+Use a number that isn't on WhatsApp now (or delete WhatsApp from it first): a number registered on the Cloud API can't also be used in the WhatsApp or WhatsApp Business app, and friends and family would otherwise get ChatDuka's replies. Then:
+
+1. In Meta's developer site, open the WhatsApp app used for ChatDuka and add the phone number to the business portfolio.
+2. Verify it with the code Meta sends by SMS or voice call, set the display name (Meta may review it) and set a six-digit two-step PIN.
+3. Register the number for the Cloud API, and confirm it shows as Connected.
+4. Add a payment method in WhatsApp Manager. Each number gets 1,000 free replies a month; after that, replies cost about US$0.004 each in Kenya, and without a payment method replies stop when the free ones run out.
+5. Copy the number's Phone number ID into ChatDuka's Settings, and point the webhook at `https://<deployment>.convex.site/whatsapp/webhook` with the same Convex env vars as in Automatic replies.
+
+New business portfolios can register two numbers at first.
+
 ## Next steps
 
 - WhatsApp Business Platform (Cloud API) inbox, so chats arrive without pasting
