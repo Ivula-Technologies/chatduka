@@ -8,6 +8,7 @@
     "dev:web": "npm run dev -w apps/web",
     "dev:mobile": "npm run start -w apps/mobile",
     "build:web": "npm run build -w apps/web",
+    "deploy:cpanel": "bash scripts/cpanel.sh",
     "test": "vitest run",
     "typecheck": "tsc -p convex --noEmit && npm run typecheck -w apps/web"
   },
