@@ -11,6 +11,8 @@ export const paymentV = v.object({
 });
 export const areaV = v.object({ name: v.string(), fee: v.number() });
 
+export const channelV = v.union(v.literal("whatsapp"), v.literal("instagram"), v.literal("web"));
+
 export default defineSchema({
   shops: defineTable({
     ownerId: v.string(), // Clerk user id (identity.subject)
@@ -23,7 +25,11 @@ export default defineSchema({
     mpesaAccount: v.optional(v.string()),
     deliveryAreas: v.array(areaV),
     currency: v.string(),
-  }).index("by_owner", ["ownerId"]).index("by_slug", ["slug"]),
+    // Automatic replies. Missing means on.
+    autoReply: v.optional(v.boolean()),
+    // WhatsApp Business Platform "Phone number ID" (not a secret) that routes incoming messages to this shop.
+    waPhoneNumberId: v.optional(v.string()),
+  }).index("by_owner", ["ownerId"]).index("by_slug", ["slug"]).index("by_wa_phone", ["waPhoneNumberId"]),
 
   products: defineTable({
     shopId: v.id("shops"),
@@ -48,8 +54,33 @@ export default defineSchema({
     notes: v.optional(v.string()),
     source: v.union(v.literal("chat"), v.literal("storefront"), v.literal("manual")),
     chat: v.optional(v.string()),
+    conversationId: v.optional(v.id("conversations")),
     seq: v.number(),
   }).index("by_shop", ["shopId"]).index("by_shop_status", ["shopId", "status"]).index("by_shop_code", ["shopId", "code"]),
+
+  // One chat with one customer on one channel. ChatDuka answers unless the owner has stepped in.
+  conversations: defineTable({
+    shopId: v.id("shops"),
+    channel: channelV,
+    contact: v.string(), // WhatsApp number, Instagram user id, or a test id
+    name: v.optional(v.string()),
+    state: v.any(), // ChatState from @chatduka/core
+    autoReply: v.boolean(), // the owner's switch for this chat
+    needsOwner: v.boolean(), // ChatDuka handed over and is waiting
+    reason: v.optional(v.string()),
+    pausedUntil: v.optional(v.number()), // owner replied from their phone: ChatDuka waits
+    lastText: v.string(),
+    lastAt: v.number(),
+  }).index("by_shop", ["shopId", "lastAt"]).index("by_contact", ["shopId", "channel", "contact"]),
+
+  messages: defineTable({
+    conversationId: v.id("conversations"),
+    shopId: v.id("shops"),
+    role: v.union(v.literal("customer"), v.literal("bot"), v.literal("owner")),
+    text: v.string(),
+    externalId: v.optional(v.string()),
+    failed: v.optional(v.boolean()),
+  }).index("by_conversation", ["conversationId"]).index("by_external", ["externalId"]),
 
   // Every M-Pesa payment the Daraja webhook receives, matched or not.
   payments: defineTable({
