@@ -85,4 +85,52 @@ describe("respond", () => {
     ]);
     expect(pay.actions[0]).toMatchObject({ type: "payment_claimed", code: "SLK4H7XQ2P", amount: 800, orderCode: "CD-2001" });
   });
+
+  it("remembers the cake from a price question when the customer orders a number", () => {
+    const [price, order, yes] = chat(["How much is the mango cake?", "I want 2, deliver to Kilimani", "yes"]);
+    expect(price.reply).toMatch(/Mango cake: KSh 1,400/);
+    expect(order.reply).toMatch(/2 x Mango cake: KSh 2,800/);
+    expect(order.reply).toMatch(/Delivery \(Kilimani\)/);
+    expect(order.reply).toMatch(/Reply YES/);
+    expect(yes.actions.find((a) => a.type === "create_order")).toMatchObject({ area: "Kilimani", items: [{ productId: order.state.cart[0].productId, qty: 2 }] });
+  });
+
+  it("remembers the cake in Swahili", () => {
+    const [price, order] = chat(["Bei ya mango cake ni ngapi?", "Nataka mbili, niletee Kilimani"]);
+    expect(price.reply).toMatch(/Ungependa ngapi/);
+    expect(order.reply).toMatch(/2 x Mango cake/);
+    expect(order.reply).toMatch(/Jibu NDIYO/);
+  });
+
+  it("takes a bare number as the answer to how many, then asks where", () => {
+    const [, two] = chat(["how much is the banana bread", "2"]);
+    expect(two.reply).toMatch(/2 x Banana bread/);
+    expect(two.reply).toMatch(/Where should we deliver/);
+  });
+
+  it("takes 'I'll take it' as one of the cake just asked about", () => {
+    const [, it1] = chat(["price of black sesame cake?", "ok I'll take it, pick up"]);
+    expect(it1.reply).toMatch(/1 x Black sesame cake/);
+  });
+
+  it("asks which one when the price question named two cakes", () => {
+    const [, which] = chat(["how much are the mango cake and banana bread?", "I want 2"]);
+    expect(which.reply).toMatch(/Which one would you like 2 of: .*Mango cake.* or .*|Which one would you like 2 of: .*Banana bread/);
+    expect(which.state.cart).toHaveLength(0);
+  });
+
+  it("does not take a phone number or a time as a quantity", () => {
+    const [, r] = chat(["how much is the mango cake?", "my number is 0712 345 678"]);
+    expect(r.state.cart).toHaveLength(0);
+    const [, r2] = chat(["how much is the mango cake?", "deliver at 2pm to Kilimani"]);
+    expect(r2.state.cart).toHaveLength(0);
+    expect(r2.reply).toMatch(/Great, Kilimani/);
+    expect(r.reply).toMatch(/I have your number/);
+  });
+
+  it("says sold out when the remembered cake has run out", () => {
+    const [, r] = chat(["how much is the matcha cake?", "I want 2"]);
+    expect(r.reply).toMatch(/Matcha cake is sold out/);
+    expect(r.state.cart).toHaveLength(0);
+  });
 });
