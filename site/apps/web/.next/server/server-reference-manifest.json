@@ -17,6 +17,10 @@
         "app/s/[slug]/page": {
           "moduleId": 75846,
           "async": false
+        },
+        "app/try/page": {
+          "moduleId": 20060,
+          "async": false
         }
       },
       "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/server-actions.js",

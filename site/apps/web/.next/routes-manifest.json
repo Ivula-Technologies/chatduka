@@ -55,6 +55,12 @@
       "regex": "^/dashboard(?:/)?$",
       "routeKeys": {},
       "namedRegex": "^/dashboard(?:/)?$"
+    },
+    {
+      "page": "/try",
+      "regex": "^/try(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/try(?:/)?$"
     }
   ],
   "dataRoutes": [],

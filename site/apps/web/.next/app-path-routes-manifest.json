@@ -3,5 +3,6 @@
   "/_not-found/page": "/_not-found",
   "/dashboard/page": "/dashboard",
   "/page": "/",
-  "/s/[slug]/page": "/s/[slug]"
+  "/s/[slug]/page": "/s/[slug]",
+  "/try/page": "/try"
 }
