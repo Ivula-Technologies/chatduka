@@ -22,6 +22,8 @@ export interface ChatState {
   orderCode?: string;
   lang: Lang;
   misses: number;
+  /** Products named in the last message that named any, so "I want 2" knows which. */
+  focus?: string[];
 }
 
 export const newChatState = (): ChatState => ({ stage: "open", cart: [], lang: "en", misses: 0 });
@@ -63,6 +65,23 @@ const CANCEL = /\b(cancel|never ?mind|forget it|remove all|clear|futa|sitaki|ach
 const PICKUP = /\b(pick ?up|collect|i'?ll come|nitachukua|nitakuja|nitapitia)\b/;
 const DELIVERY_Q = /\b(deliver|delivery|where do you|location|mnafika|mnaleta|mnapeleka|nauli|wapi)\b/;
 const THANKS = /^(thanks|thank you|asante|shukran|ok thanks|sawa asante)\b/;
+const QTY_WORDS: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, dozen: 12,
+  moja: 1, mbili: 2, tatu: 3, nne: 4, tano: 5, sita: 6, saba: 7, nane: 8, tisa: 9, kumi: 10,
+};
+const QTY_RE = new RegExp(`(?<![\\d+.,:])\\b(\\d{1,2})\\b(?![\\d:.,]\\d|\\s?(?:am|pm|ksh|kes|bob|\\/=|%))|\\b(${Object.keys(QTY_WORDS).join("|")})\\b`);
+const THAT_ONE = /\b(it|that|that one|this one|them|those|hiyo|hii|hizo|hizi|hicho|hiyo moja)\b/;
+
+/** A quantity with no product named: "I want 2", "nipe mbili", "2 please". */
+function bareQty(t: string): number | undefined {
+  const m = t.match(QTY_RE);
+  if (!m) return undefined;
+  const n = m[1] ? +m[1] : QTY_WORDS[m[2]];
+  if (!n || n > 50) return undefined;
+  // Only when the number is the point of the message: an order, or a reply that starts with it.
+  if (ORDER_INTENT.test(t) || t.trim().startsWith(m[0]) || THAT_ONE.test(t)) return n;
+  return undefined;
+}
 
 export function detectLang(text: string, prev: Lang): Lang {
   const t = text.toLowerCase();
@@ -190,7 +209,26 @@ export function respond(input: AgentInput): AgentResult {
   // 5. Read items, area, name and phone from the message.
   const parsed = parseChat(raw, active, shop.deliveryAreas, shop.name);
   const asksPrice = PRICE_Q.test(t);
-  const wantsToOrder = ORDER_INTENT.test(t) || /\b\d+\s*x?\s*[a-z]/.test(t) || (!asksPrice && parsed.items.length > 0);
+  // "How much is the mango cake?" then "I want 2, deliver to Kilimani": the 2 are mango cakes.
+  let carried = false;
+  const focus = (st.focus ?? []).filter((id) => active.some((p) => p.id === id));
+  if (!parsed.items.length && !asksPrice && focus.length) {
+    const n = bareQty(t);
+    const meansIt = n !== undefined || (ORDER_INTENT.test(t) && THAT_ONE.test(t));
+    if (meansIt && focus.length === 1) {
+      parsed.items = [{ productId: focus[0], qty: n ?? 1 }];
+      parsed.unmatched = [];
+      carried = true;
+    } else if (meansIt) {
+      const names = focus.map((id) => active.find((p) => p.id === id)!.name);
+      const list = names.slice(0, -1).join(", ") + (l === "sw" ? " au " : " or ") + names[names.length - 1];
+      if (parsed.deliveryArea) st.area = parsed.deliveryArea;
+      st.misses = 0;
+      return done(l === "sw" ? `Ungependa ipi: ${list}?` : `Which one would you like${n ? ` ${n} of` : ""}: ${list}?`);
+    }
+  }
+  if (parsed.items.length) st.focus = parsed.items.map((i) => i.productId);
+  const wantsToOrder = carried || ORDER_INTENT.test(t) || /\b\d+\s*x?\s*[a-z]/.test(t) || (!asksPrice && parsed.items.length > 0);
   if (parsed.customer && !/^you$/i.test(parsed.customer)) st.name = parsed.customer;
   if (parsed.phone) st.phone = parsed.phone;
   let areaChanged = false;
@@ -245,8 +283,9 @@ export function respond(input: AgentInput): AgentResult {
     st.misses = 0;
     return done(`*${shop.name}*\n${priceRows(shop, products, l)}\n\n${l === "sw" ? "Niambie unachotaka na wapi tukuletee." : "Tell me what you'd like and where to deliver."}`);
   }
-  if (DELIVERY_Q.test(t)) { st.misses = 0; return done(S.askArea(shop, l)); }
   if (areaChanged && !st.cart.length) { st.misses = 0; return done(l === "sw" ? `Sawa, ${st.area}. Ungependa nini?` : `Great, ${st.area}. What would you like?`); }
+  if (DELIVERY_Q.test(t)) { st.misses = 0; return done(S.askArea(shop, l)); }
+  if (parsed.phone) { st.misses = 0; return done(l === "sw" ? "Asante, nimepata namba yako. Ungependa nini?" : "Thanks, I have your number. What would you like?"); }
   if (GREET.test(t)) { st.misses = 0; return done(S.welcome(shop, l)); }
   if (st.stage === "confirm" && YES.test(t) === false && /\b(ok|sawa)\b/.test(t)) return done(S.confirm(l));
   if (st.stage === "awaiting_payment" && /\b(paid|nimelipa|nimetuma|sent)\b/.test(t)) { st.misses = 0; return done(S.waitingPay(l)); }
