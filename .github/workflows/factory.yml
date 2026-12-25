@@ -1,0 +1,302 @@
+name: Software factory
+
+# Turns an issue into a draft pull request. Someone who can push code here
+# adds the "factory" label, and the work goes through five stations:
+#   intake -> build -> verify -> second reader -> draft pull request
+# Off until the repository variable FACTORY_ENABLED is "true".
+#
+# It never listens to comments, so nobody outside the team can steer it.
+# No job has both the Claude sign-in and permission to write to the repository,
+# and no job has the Claude sign-in and runs code the agent wrote.
+
+on:
+  issues:
+    types: [labeled]
+
+permissions: {}
+
+# One line per ticket. GitHub keeps only one waiting run in a group, so a shared
+# group would let any other label drop a ticket that is waiting.
+concurrency:
+  group: software-factory-${{ github.event.issue.number }}-${{ github.event.label.name }}
+  cancel-in-progress: false
+
+jobs:
+  intake:
+    if: github.event.label.name == 'factory' && vars.FACTORY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      ok: ${{ steps.admit.outputs.ok }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SENDER: ${{ github.event.sender.login }}
+      AUTHOR: ${{ github.event.issue.user.login }}
+      NUMBER: ${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check who is asking, and read the ticket
+        id: admit
+        run: |
+          perm() { gh api "repos/$GITHUB_REPOSITORY/collaborators/$1/permission" --jq .permission || echo none; }
+          node factory/cli.mjs admit --event "$GITHUB_EVENT_PATH" \
+            --sender "$(perm "$SENDER")" --author "$(perm "$AUTHOR")" \
+            --out "$RUNNER_TEMP/ticket.json" --reason "$RUNNER_TEMP/reason.txt"
+      - name: Say why it was turned away
+        if: steps.admit.outputs.ok != 'true'
+        run: gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/reason.txt"
+      - uses: actions/upload-artifact@v4
+        if: steps.admit.outputs.ok == 'true'
+        with:
+          name: ticket
+          path: ${{ runner.temp }}/ticket.json
+
+  # Has the Claude sign-in, so it runs nothing the agent wrote.
+  build:
+    needs: intake
+    if: needs.intake.outputs.ok == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: ticket
+          path: ${{ runner.temp }}/in
+      - name: Install, running none of the packages' own scripts
+        env:
+          npm_config_ignore_scripts: "true"
+        run: |
+          cp -r factory "$RUNNER_TEMP/factory"
+          node factory/cli.mjs install
+      - name: Build
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: node "$RUNNER_TEMP/factory/cli.mjs" build --ticket "$RUNNER_TEMP/in/ticket.json" --out "$RUNNER_TEMP/out/summary.txt"
+      - name: Judge the files, then pack the change
+        run: |
+          node "$RUNNER_TEMP/factory/cli.mjs" gate --base HEAD
+          git add -A
+          git diff --cached --binary --no-renames > "$RUNNER_TEMP/out/change.patch"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: change
+          path: ${{ runner.temp }}/out
+
+  # Runs what the agent wrote, so it has no sign-in and saves no cache for later runs.
+  verify:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      ok: ${{ steps.check.outcome == 'success' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: change
+          path: ${{ runner.temp }}/in
+      - name: Judge the files before running them
+        run: |
+          cp -r factory "$RUNNER_TEMP/factory"
+          git apply --index "$RUNNER_TEMP/in/change.patch"
+          node "$RUNNER_TEMP/factory/cli.mjs" gate --base HEAD
+      - name: Install on a clean copy
+        run: node "$RUNNER_TEMP/factory/cli.mjs" install
+      - name: Check
+        id: check
+        continue-on-error: true
+        run: node "$RUNNER_TEMP/factory/cli.mjs" check --out "$RUNNER_TEMP/checks.json" --log "$RUNNER_TEMP/failure.txt"
+      - uses: actions/upload-artifact@v4
+        if: steps.check.outcome == 'success'
+        with:
+          name: checks
+          path: ${{ runner.temp }}/checks.json
+      - uses: actions/upload-artifact@v4
+        if: steps.check.outcome != 'success'
+        with:
+          name: failure
+          path: ${{ runner.temp }}/failure.txt
+
+  # One more try after a failed check, on a new machine. Has the sign-in, so it runs nothing the agent wrote.
+  repair:
+    needs: verify
+    if: needs.verify.outputs.ok == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/in
+      - name: Install, running none of the packages' own scripts
+        env:
+          npm_config_ignore_scripts: "true"
+        run: |
+          cp -r factory "$RUNNER_TEMP/factory"
+          node factory/cli.mjs install
+      - name: Repair once
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          git apply --index "$RUNNER_TEMP/in/change/change.patch"
+          node "$RUNNER_TEMP/factory/cli.mjs" build --ticket "$RUNNER_TEMP/in/ticket/ticket.json" \
+            --failure "$RUNNER_TEMP/in/failure/failure.txt" --out "$RUNNER_TEMP/out/summary.txt"
+      - name: Judge the files, then pack the change
+        run: |
+          node "$RUNNER_TEMP/factory/cli.mjs" gate --base HEAD
+          git add -A
+          git diff --cached --binary --no-renames > "$RUNNER_TEMP/out/change.patch"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: change
+          overwrite: true
+          path: ${{ runner.temp }}/out
+
+  verify-repair:
+    needs: repair
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: change
+          path: ${{ runner.temp }}/in
+      - name: Judge the files before running them
+        run: |
+          cp -r factory "$RUNNER_TEMP/factory"
+          git apply --index "$RUNNER_TEMP/in/change.patch"
+          node "$RUNNER_TEMP/factory/cli.mjs" gate --base HEAD
+      - name: Install and check on a clean copy
+        run: |
+          node "$RUNNER_TEMP/factory/cli.mjs" install
+          node "$RUNNER_TEMP/factory/cli.mjs" check --out "$RUNNER_TEMP/checks.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checks
+          path: ${{ runner.temp }}/checks.json
+
+  # Reads the change with the Claude sign-in, and runs none of it.
+  review:
+    needs: [verify, verify-repair]
+    if: ${{ !cancelled() && (needs.verify.outputs.ok == 'true' || needs.verify-repair.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/in
+      - name: Second reader
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          cp -r factory "$RUNNER_TEMP/factory"
+          git apply --index "$RUNNER_TEMP/in/change/change.patch"
+          mkdir -p "$RUNNER_TEMP/diff"
+          cp "$RUNNER_TEMP/in/change/change.patch" "$RUNNER_TEMP/diff/change.patch"
+          node "$RUNNER_TEMP/factory/cli.mjs" review --ticket "$RUNNER_TEMP/in/ticket/ticket.json" \
+            --diff "$RUNNER_TEMP/diff/change.patch" --out "$RUNNER_TEMP/review.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: review
+          path: ${{ runner.temp }}/review.json
+
+  deliver:
+    needs: review
+    if: ${{ !cancelled() && needs.review.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The only job that can write. It has no Claude sign-in and runs none of the changed code.
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      NUMBER: ${{ github.event.issue.number }}
+      BRANCH: factory/issue-${{ github.event.issue.number }}-${{ github.run_id }}
+      BASE: ${{ github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/in
+      - name: Open the draft pull request
+        run: |
+          IN="$RUNNER_TEMP/in"
+          cp -r factory "$RUNNER_TEMP/factory"
+          git apply --index "$IN/change/change.patch"
+          node "$RUNNER_TEMP/factory/cli.mjs" gate --base HEAD --ticket "$IN/ticket/ticket.json" \
+            --checks "$IN/checks/checks.json" --review "$IN/review/review.json" \
+            --summary "$IN/change/summary.txt" --out "$RUNNER_TEMP/report.md"
+          printf '\nCloses #%s\n' "$NUMBER" >> "$RUNNER_TEMP/report.md"
+          TITLE="$(jq -r '.title | gsub("[\\r\\n@]"; " ")' "$IN/ticket/ticket.json")"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git commit -m "$TITLE" -m "Built by the software factory from issue $NUMBER."
+          git push origin "HEAD:refs/heads/$BRANCH"
+          if URL="$(gh pr create --draft --base "$BASE" --head "$BRANCH" --title "$TITLE" --body-file "$RUNNER_TEMP/report.md")"; then
+            gh issue comment "$NUMBER" --body "Ready for you to read: $URL"
+          else
+            gh issue comment "$NUMBER" --body "The change is on the branch $BRANCH, but GitHub wouldn't let the factory open a pull request. Turn on \"Allow GitHub Actions to create and approve pull requests\" in Settings > Actions > General, or open it yourself: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$BASE...$BRANCH"
+          fi
+
+  stopped:
+    needs: [intake, build, verify, repair, verify-repair, review, deliver]
+    if: failure() && needs.intake.outputs.ok == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Say that it stopped
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: |
+          gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "The factory stopped before it had something ready. The step that failed is here: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

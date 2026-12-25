@@ -4,14 +4,17 @@ import { Authenticated, AuthLoading, Unauthenticated } from "convex/react";
 import Dashboard from "@/components/Dashboard";
 import { Button } from "@/components/ui/button";
 import { LIVE } from "@/lib/env";
-import { useDemoShop, useLiveShop } from "@/lib/shop-api";
+import { useEffect, useState } from "react";
+import { useDemoShop, useLiveShop, type DemoSample } from "@/lib/shop-api";
 
 export default function Page() {
   return LIVE ? <Live /> : <Demo />;
 }
 
 function Demo() {
-  const api = useDemoShop();
+  const [sample, setSample] = useState<DemoSample>("shop");
+  useEffect(() => { if (new URLSearchParams(location.search).get("sample") === "services") setSample("services"); }, []);
+  const api = useDemoShop(sample);
   return api ? <Dashboard api={api} /> : <main className="p-6">Loading your shop…</main>;
 }
 

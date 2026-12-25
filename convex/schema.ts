@@ -29,6 +29,9 @@ export default defineSchema({
     autoReply: v.optional(v.boolean()),
     // WhatsApp Business Platform "Phone number ID" (not a secret) that routes incoming messages to this shop.
     waPhoneNumberId: v.optional(v.string()),
+    // "services" takes bookings and enquiries instead of orders with stock and delivery. Missing means shop.
+    kind: v.optional(v.union(v.literal("shop"), v.literal("services"))),
+    about: v.optional(v.string()),
   }).index("by_owner", ["ownerId"]).index("by_slug", ["slug"]).index("by_wa_phone", ["waPhoneNumberId"]),
 
   products: defineTable({
@@ -38,6 +41,13 @@ export default defineSchema({
     stock: v.number(),
     aliases: v.array(v.string()),
     active: v.boolean(),
+    // Services only (see Product in @chatduka/core).
+    unit: v.optional(v.string()),
+    fromPrice: v.optional(v.boolean()),
+    quote: v.optional(v.boolean()),
+    details: v.optional(v.string()),
+    start: v.optional(v.string()),
+    asks: v.optional(v.array(v.string())),
   }).index("by_shop", ["shopId"]),
 
   orders: defineTable({
@@ -55,6 +65,7 @@ export default defineSchema({
     source: v.union(v.literal("chat"), v.literal("storefront"), v.literal("manual")),
     chat: v.optional(v.string()),
     conversationId: v.optional(v.id("conversations")),
+    kind: v.optional(v.union(v.literal("order"), v.literal("enquiry"))),
     seq: v.number(),
   }).index("by_shop", ["shopId"]).index("by_shop_status", ["shopId", "status"]).index("by_shop_code", ["shopId", "code"]),
 
@@ -68,6 +79,7 @@ export default defineSchema({
     autoReply: v.boolean(), // the owner's switch for this chat
     needsOwner: v.boolean(), // ChatDuka handed over and is waiting
     reason: v.optional(v.string()),
+    suggestion: v.optional(v.string()), // a reply drafted for the owner to check and send
     pausedUntil: v.optional(v.number()), // owner replied from their phone: ChatDuka waits
     lastText: v.string(),
     lastAt: v.number(),

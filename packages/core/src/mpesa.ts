@@ -1,3 +1,4 @@
+import { dialable } from "./parser";
 import type { Order, Payment } from "./types";
 
 /**
@@ -35,7 +36,7 @@ export function matchPayment(p: Payment, orders: Order[]): { order: Order; score
       let score = 0;
       if (Math.abs(o.total - p.amount) < 0.5) score += 60;
       else if (p.amount > o.total * 0.5 && p.amount < o.total) score += 15; // part payment
-      if (p.phone && o.phone && p.phone === o.phone) score += 30;
+      if (p.phone && o.phone && dialable(p.phone) === dialable(o.phone)) score += 30;
       const nameHits = o.customer.toLowerCase().split(/\s+/).filter((w) => payerWords.has(w)).length;
       score += Math.min(nameHits, 2) * 15;
       return { order: o, score };

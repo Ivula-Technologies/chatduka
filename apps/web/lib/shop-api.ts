@@ -4,7 +4,7 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import {
-  demoData, newChatState, parseChat, respond, templates, withOrderCode,
+  demoData, demoServicesData, newChatState, parseChat, respond, templates, withOrderCode,
   type ChatMessage, type Conversation, type DemoConversation,
   type Order, type OrderStatus, type ParsedOrder, type Payment, type Product, type Shop,
 } from "@chatduka/core";
@@ -18,7 +18,8 @@ export interface DraftOrder {
   chat?: string;
 }
 
-export type ProductInput = Pick<Product, "name" | "price" | "stock" | "aliases" | "active">;
+export type ProductInput = Pick<Product, "name" | "price" | "stock" | "aliases" | "active">
+  & Partial<Pick<Product, "unit" | "fromPrice" | "quote" | "details" | "start" | "asks">>;
 
 /** Everything the dashboard needs, whether data lives in Convex or in this browser. */
 export interface ShopApi {
@@ -72,21 +73,22 @@ export function useLiveShop(): ShopApi | null {
     const shop: Shop = {
       id: shopDoc._id, slug: shopDoc.slug, name: shopDoc.name, whatsapp: shopDoc.whatsapp, mpesaType: shopDoc.mpesaType,
       mpesaNumber: shopDoc.mpesaNumber, mpesaAccount: shopDoc.mpesaAccount, deliveryAreas: shopDoc.deliveryAreas, currency: shopDoc.currency,
-      autoReply: shopDoc.autoReply, waPhoneNumberId: shopDoc.waPhoneNumberId,
+      autoReply: shopDoc.autoReply, waPhoneNumberId: shopDoc.waPhoneNumberId, kind: shopDoc.kind, about: shopDoc.about,
     };
     const conversations: Conversation[] = convDocs.map((c) => ({
       id: c._id, channel: c.channel, contact: c.contact, name: c.name, autoReply: c.autoReply, needsOwner: c.needsOwner,
-      reason: c.reason, pausedUntil: c.pausedUntil, lastText: c.lastText, lastAt: new Date(c.lastAt).toISOString(),
+      reason: c.reason, suggestion: c.suggestion, pausedUntil: c.pausedUntil, lastText: c.lastText, lastAt: new Date(c.lastAt).toISOString(),
     }));
     const products: Product[] = productDocs.map((p) => ({
       id: p._id, shopId: p.shopId, name: p.name, price: p.price, stock: p.stock, aliases: p.aliases, active: p.active,
+      unit: p.unit, fromPrice: p.fromPrice, quote: p.quote, details: p.details, start: p.start, asks: p.asks,
     }));
     const orders: Order[] = orderDocs.map((o) => {
       const at = new Date(o._creationTime).toISOString();
       return {
         id: o._id, shopId: o.shopId, code: o.code, customer: o.customer, phone: o.phone, items: o.items,
         deliveryArea: o.deliveryArea, deliveryFee: o.deliveryFee, total: o.total, status: o.status, payment: o.payment,
-        notes: o.notes, source: o.source, chat: o.chat, conversationId: o.conversationId, createdAt: at, updatedAt: o.payment?.at ?? at,
+        notes: o.notes, source: o.source, chat: o.chat, conversationId: o.conversationId, kind: o.kind, createdAt: at, updatedAt: o.payment?.at ?? at,
       };
     });
     return {
@@ -101,6 +103,7 @@ export function useLiveShop(): ShopApi | null {
       saveShop: async (s) => { await update({
         name: s.name, slug: s.slug, whatsapp: s.whatsapp, mpesaType: s.mpesaType, mpesaNumber: s.mpesaNumber,
         mpesaAccount: s.mpesaAccount, deliveryAreas: s.deliveryAreas, currency: s.currency, waPhoneNumberId: s.waPhoneNumberId,
+        kind: s.kind, about: s.about,
       }); },
       conversations,
       useMessages: useLiveMessages,
@@ -120,15 +123,17 @@ function useLiveMessages(id: string | null): ChatMessage[] | undefined {
 
 /* ---------------- Demo: this browser only ---------------- */
 
-const LS = "chatduka:demo:v3";
+/** The demo has two sample businesses: a bakery (shop) and a salon (services). */
+export type DemoSample = "shop" | "services";
+const LS_KEYS: Record<DemoSample, string> = { shop: "chatduka:demo:v3", services: "chatduka:demo-services:v1" };
 type Data = { shop: Shop; products: Product[]; orders: Order[]; conversations: DemoConversation[] };
 
-function loadDemo(): Data {
+function loadDemo(sample: DemoSample): Data {
   try {
-    const raw = localStorage.getItem(LS);
+    const raw = localStorage.getItem(LS_KEYS[sample]);
     if (raw) { const d = JSON.parse(raw); if (Array.isArray(d.conversations)) return d; }
   } catch {}
-  return demoData();
+  return sample === "services" ? demoServicesData() : demoData();
 }
 
 const now = () => new Date().toISOString();
@@ -143,12 +148,28 @@ function demoTurn(x: Data, convId: string, text: string): Data {
   if (x.shop.autoReply === false || !c.autoReply || c.needsOwner || paused) {
     return { ...x, conversations: [c, ...x.conversations.filter((y) => y.id !== convId)] };
   }
-  const r = respond({ shop: x.shop, products: x.products, state: c.state, text, contactName: c.name });
+  // The test chat's label ("You (test customer)") isn't the client's name, so ChatDuka asks for one.
+  const r = respond({ shop: x.shop, products: x.products, state: c.state, text, contactName: c.channel === "web" ? undefined : c.name });
   let reply = r.reply;
   let state = r.state;
   let next: Data = x;
   for (const a of r.actions) {
-    if (a.type === "create_order") {
+    if (a.type === "create_order" && a.kind === "enquiry") {
+      const items = a.items.flatMap((i) => {
+        const p = next.products.find((y) => y.id === i.productId);
+        return p ? [{ productId: p.id, name: p.name, price: p.price, qty: 1 }] : [];
+      });
+      const seq = next.orders.reduce((m, o) => Math.max(m, parseInt(o.code.split("-")[1] || "0", 10) || 0), 1000) + 1;
+      const order: Order = {
+        id: crypto.randomUUID(), shopId: next.shop.id, code: `CD-${seq}`, customer: a.customer, phone: a.phone, items,
+        deliveryFee: 0, total: items.reduce((s, i) => s + i.price, 0), status: "new", kind: "enquiry",
+        notes: [a.notes, "Taken by ChatDuka in the demo chat"].filter(Boolean).join("\n"), source: "chat", conversationId: convId,
+        createdAt: now(), updatedAt: now(),
+      };
+      next = { ...next, orders: [order, ...next.orders] };
+      state = { ...state, orderCode: order.code };
+      reply = withOrderCode(reply, order.code);
+    } else if (a.type === "create_order") {
       const items = a.items.flatMap((i) => {
         const p = next.products.find((y) => y.id === i.productId);
         return p ? [{ productId: p.id, name: p.name, price: p.price, qty: i.qty }] : [];
@@ -168,7 +189,7 @@ function demoTurn(x: Data, convId: string, text: string): Data {
       state = { ...state, orderCode: order.code };
       reply = withOrderCode(reply, order.code);
     } else if (a.type === "handoff") {
-      c = { ...c, needsOwner: true, reason: a.reason };
+      c = { ...c, needsOwner: true, reason: a.reason, suggestion: a.suggestion };
     } else if (a.type === "payment_claimed" && a.orderCode) {
       next = { ...next, orders: next.orders.map((o) => o.code === a.orderCode && o.status !== "paid"
         ? { ...o, notes: [o.notes, `Customer sent M-Pesa ${a.code} for KSh ${a.amount}. Check it before marking paid.`].filter(Boolean).join("\n") } : o) };
@@ -179,21 +200,22 @@ function demoTurn(x: Data, convId: string, text: string): Data {
 }
 
 function tellDemoCustomer(x: Data, o: Order): Data {
-  if (!o.conversationId) return x;
+  if (!o.conversationId || o.kind === "enquiry") return x;
   const text = o.status === "paid" ? templates.paid(x.shop, o) : o.status === "out_for_delivery" ? templates.out(x.shop, o) : o.status === "delivered" ? templates.delivered(x.shop, o) : null;
   if (!text) return x;
   return { ...x, conversations: x.conversations.map((c) => (c.id === o.conversationId ? say(c, "bot", text) : c)) };
 }
 
-export function useDemoShop(): ShopApi | null {
+export function useDemoShop(sample: DemoSample = "shop"): ShopApi | null {
   const [d, setD] = useState<Data | null>(null);
+  const LS = LS_KEYS[sample];
   useEffect(() => {
-    setD(loadDemo());
+    setD(loadDemo(sample));
     // The demo chat page and the shop owner's screen share this browser's data; keep both tabs in step.
-    const sync = (e: StorageEvent) => { if (e.key === LS) setD(loadDemo()); };
+    const sync = (e: StorageEvent) => { if (e.key === LS) setD(loadDemo(sample)); };
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
-  }, []);
+  }, [sample, LS]);
   const commit = useCallback((fn: (x: Data) => Data) => {
     setD((prev) => {
       if (!prev) return prev;
@@ -201,7 +223,7 @@ export function useDemoShop(): ShopApi | null {
       try { localStorage.setItem(LS, JSON.stringify(next)); } catch {}
       return next;
     });
-  }, []);
+  }, [LS]);
 
   return useMemo(() => {
     if (!d) return null;
@@ -237,7 +259,7 @@ export function useDemoShop(): ShopApi | null {
         const o = x.orders.find((y) => y.id === id);
         if (!o) return x;
         const next = { ...x, orders: x.orders.map((y) => (y.id === id ? { ...y, status: s, updatedAt: now() } : y)) };
-        return tellDemoCustomer(s === "cancelled" && o.status !== "cancelled" ? stock(next, o.items, 1) : next, { ...o, status: s });
+        return tellDemoCustomer(s === "cancelled" && o.status !== "cancelled" && o.kind !== "enquiry" ? stock(next, o.items, 1) : next, { ...o, status: s });
       }),
       markPaid: async (id, payment) => commit((x) => {
         const o = x.orders.find((y) => y.id === id);
@@ -265,16 +287,16 @@ export function useDemoShop(): ShopApi | null {
       },
       setShopAutoReply: async (on) => commit((x) => ({ ...x, shop: { ...x.shop, autoReply: on } })),
       setChatAutoReply: async (id, on) => commit((x) => ({ ...x, conversations: x.conversations.map((c) => c.id === id
-        ? { ...c, autoReply: on, ...(on ? { needsOwner: false, reason: undefined, pausedUntil: undefined } : {}) } : c) })),
+        ? { ...c, autoReply: on, ...(on ? { needsOwner: false, reason: undefined, suggestion: undefined, pausedUntil: undefined } : {}) } : c) })),
       ownerReply: async (id, text) => commit((x) => ({ ...x, conversations: x.conversations.map((c) => c.id === id
-        ? { ...say(c, "owner", text), needsOwner: false, reason: undefined, autoReply: false } : c) })),
+        ? { ...say(c, "owner", text), needsOwner: false, reason: undefined, suggestion: undefined, autoReply: false } : c) })),
       handBack: async (id) => commit((x) => ({ ...x, conversations: x.conversations.map((c) => c.id === id
-        ? { ...c, needsOwner: false, reason: undefined, autoReply: true, pausedUntil: undefined, state: { ...c.state, misses: 0 } } : c) })),
+        ? { ...c, needsOwner: false, reason: undefined, suggestion: undefined, autoReply: true, pausedUntil: undefined, state: { ...c.state, misses: 0 } } : c) })),
     } satisfies ShopApi;
   }, [d, commit]);
 }
 
 /** Starts the demo shop again from the sample data. */
-export function resetDemo() {
-  try { localStorage.removeItem(LS); } catch {}
+export function resetDemo(sample: DemoSample = "shop") {
+  try { localStorage.removeItem(LS_KEYS[sample]); } catch {}
 }
