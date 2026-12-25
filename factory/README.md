@@ -14,9 +14,9 @@ The idea comes from a short video by Simon Maple of The AI Native Dev. On an ope
 | --- | --- |
 | A stranger writes an issue or comment that tells the agent what to do | It starts only when someone who can push code adds the `factory` label to an issue that someone who can push code wrote. It never reads comments. |
 | The ticket is edited after it was approved | It uses the text from the moment the label was added. |
-| The agent is talked into leaking a key | The agent has file tools only: no shell, no web. The one job that can write to the repository has no Claude sign-in and runs none of the changed code. |
+| The agent is talked into leaking a key | The agent has file tools only: no shell, no web. Its code runs only on machines that hold no Claude sign-in, and those machines save no cache for later runs. The one job that can write to the repository has no sign-in and runs none of the changed code. |
 | The agent changes its own rules | A change to `.github/`, `.claude/`, `factory/` or a secrets file stops the job, and the rules always come from the target branch. |
-| A risky change looks harmless | Payments, sign-in, the database, messages to people, packages and hosting are named in the report, so you read those parts closely. |
+| A risky change looks harmless | Payments, sign-in, the database, messages to people, packages, hosting and the checks themselves are named in the report, so you read those parts closely. On Supabase, so is any file that uses the service role key, because that key skips row level security. |
 | A broken change gets through | Tests and types run again on a clean copy, and a second reader checks each "Done when" line. |
 
 What's left: a file already in the repository could still mislead the agent, which is why nothing merges by itself.

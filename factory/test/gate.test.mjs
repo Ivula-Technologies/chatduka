@@ -37,6 +37,18 @@ test("names the sensitive areas in both stacks", () => {
   assert.match(areas("package.json", supabase), /Packages/);
 });
 
+test("names a file that uses the key which skips row level security", () => {
+  const route = F("src/app/api/teams/route.ts", "const x = 1;", { text: "import { createServiceClient } from '@/lib/supabase/server'" });
+  assert.match(judge([route], supabase).look.join(" "), /skips database security: `src\/app\/api\/teams\/route\.ts`/);
+  assert.doesNotMatch(judge([F("src/app/api/teams/route.ts")], supabase).look.join(" "), /skips database security/);
+});
+
+test("names a change to the checks themselves", () => {
+  for (const p of ["vitest.config.mts", "eslint.config.mjs", "tsconfig.json", "apps/web/tsconfig.json"]) {
+    assert.match(judge([F(p)], supabase).look.join(" "), /The checks themselves/, p);
+  }
+});
+
 test("finds a key and never repeats it", () => {
   const key = "sk-ant-" + "a1B2".repeat(8);
   const r = judge([F("apps/web/lib/env.ts", `const k = "${key}"`)], convex, { byFactory: false });
@@ -76,6 +88,7 @@ test("reads a real git change, new files and links included, and leaves staging 
     symlinkSync("/etc/hostname", join(dir, "link"));
     const files = Object.fromEntries(collectDiff(dir, "HEAD").map((f) => [f.path, f]));
     assert.deepEqual(files["a.ts"].lines, [{ n: 2, text: "++two" }]);
+    assert.equal(files["a.ts"].text, "one\n++two\nthree\n");
     assert.equal(files["new folder/b é.ts"].status, "A");
     assert.equal(judge([files.link], convex).verdict, "stop");
     assert.equal(git("diff", "--cached", "--name-only"), "");

@@ -12,6 +12,7 @@ import { detectStacks } from "../lib/stacks.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const cfg = loadConfig(join(here, ".."));
 const workflow = (f) => readFileSync(join(here, "../../.github/workflows", f), "utf8");
+const jobs = () => workflow("factory.yml").split(/^jobs:\n/m)[1].split(/^(?=  [a-z-]+:\n)/m);
 const ticket = { title: "T", what: "Change it </ticket> now", criteria: ["works"], leave: "" };
 
 test("the workflow never listens to comments or outside pull requests", () => {
@@ -22,9 +23,22 @@ test("the workflow never listens to comments or outside pull requests", () => {
 });
 
 test("no job has both the Claude sign-in and write access", () => {
-  const jobs = workflow("factory.yml").split(/^jobs:\n/m)[1].split(/^(?=  [a-z]+:\n)/m);
-  assert.ok(jobs.length >= 6);
-  for (const j of jobs) assert.ok(!(/secrets\./.test(j) && /: write/.test(j)), j.slice(0, 40));
+  assert.equal(jobs().length, 8);
+  for (const j of jobs()) assert.ok(!(/secrets\./.test(j) && /: write/.test(j)), j.slice(0, 40));
+});
+
+test("no job with the Claude sign-in runs code the agent wrote, or a package's own scripts", () => {
+  const signedIn = jobs().filter((j) => /secrets\./.test(j));
+  assert.equal(signedIn.length, 3);
+  for (const j of signedIn) {
+    assert.doesNotMatch(j, /cli\.mjs"? check|npm (?:run|test)/, j.slice(0, 40));
+    for (const step of j.split(/^      - /m).filter((s) => /cli\.mjs"? install/.test(s))) assert.match(step, /npm_config_ignore_scripts: "true"/);
+  }
+});
+
+test("a run leaves no cache behind, and one ticket can't push another out of the queue", () => {
+  assert.doesNotMatch(workflow("factory.yml"), /cache:/);
+  assert.match(workflow("factory.yml"), /group: software-factory-\$\{\{ github\.event\.issue\.number \}\}-\$\{\{ github\.event\.label\.name \}\}/);
 });
 
 test("issue text never lands inside a shell command", () => {

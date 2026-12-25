@@ -49,6 +49,11 @@ export function judge(files, cfg, { byFactory = true } = {}) {
     if (hit.length) look.push(`${area}: ${list(hit)}.`);
   }
 
+  for (const [area, words] of Object.entries(cfg.guardedText ?? {})) {
+    const hit = files.filter((f) => !TEST.test(f.path) && words.some((w) => f.text?.includes(w))).map((f) => f.path);
+    if (hit.length) look.push(`${area}: ${list(hit)}.`);
+  }
+
   const counted = files.filter((f) => !LOCK.test(f.path));
   const lines = counted.reduce((n, f) => n + f.added + f.removed, 0);
   if (counted.length > cfg.limits.files || lines > cfg.limits.lines) {

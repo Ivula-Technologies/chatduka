@@ -6,7 +6,8 @@ name: Software factory
 # Off until the repository variable FACTORY_ENABLED is "true".
 #
 # It never listens to comments, so nobody outside the team can steer it.
-# No job has both the Claude sign-in and permission to write to the repository.
+# No job has both the Claude sign-in and permission to write to the repository,
+# and no job has the Claude sign-in and runs code the agent wrote.
 
 on:
   issues:
@@ -14,8 +15,10 @@ on:
 
 permissions: {}
 
+# One line per ticket. GitHub keeps only one waiting run in a group, so a shared
+# group would let any other label drop a ticket that is waiting.
 concurrency:
-  group: software-factory
+  group: software-factory-${{ github.event.issue.number }}-${{ github.event.label.name }}
   cancel-in-progress: false
 
 jobs:
@@ -53,6 +56,7 @@ jobs:
           name: ticket
           path: ${{ runner.temp }}/ticket.json
 
+  # Has the Claude sign-in, so it runs nothing the agent wrote.
   build:
     needs: intake
     if: needs.intake.outputs.ok == 'true'
@@ -67,12 +71,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
       - uses: actions/download-artifact@v4
         with:
           name: ticket
           path: ${{ runner.temp }}/in
-      - name: Install
+      - name: Install, running none of the packages' own scripts
+        env:
+          npm_config_ignore_scripts: "true"
         run: |
           cp -r factory "$RUNNER_TEMP/factory"
           node factory/cli.mjs install
@@ -81,20 +86,9 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: node "$RUNNER_TEMP/factory/cli.mjs" build --ticket "$RUNNER_TEMP/in/ticket.json" --out "$RUNNER_TEMP/out/summary.txt"
-      - name: Judge the files before running them
-        run: node "$RUNNER_TEMP/factory/cli.mjs" gate --base HEAD
-      - name: Try the checks
-        id: try
-        continue-on-error: true
-        run: node "$RUNNER_TEMP/factory/cli.mjs" check --log "$RUNNER_TEMP/failure.txt"
-      - name: Repair once
-        if: steps.try.outcome == 'failure'
-        env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: node "$RUNNER_TEMP/factory/cli.mjs" build --ticket "$RUNNER_TEMP/in/ticket.json" --failure "$RUNNER_TEMP/failure.txt" --out "$RUNNER_TEMP/out/summary.txt"
-      - name: Pack the change
+      - name: Judge the files, then pack the change
         run: |
+          node "$RUNNER_TEMP/factory/cli.mjs" gate --base HEAD
           git add -A
           git diff --cached --binary --no-renames > "$RUNNER_TEMP/out/change.patch"
       - uses: actions/upload-artifact@v4
@@ -102,8 +96,93 @@ jobs:
           name: change
           path: ${{ runner.temp }}/out
 
+  # Runs what the agent wrote, so it has no sign-in and saves no cache for later runs.
   verify:
     needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      ok: ${{ steps.check.outcome == 'success' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: change
+          path: ${{ runner.temp }}/in
+      - name: Judge the files before running them
+        run: |
+          cp -r factory "$RUNNER_TEMP/factory"
+          git apply --index "$RUNNER_TEMP/in/change.patch"
+          node "$RUNNER_TEMP/factory/cli.mjs" gate --base HEAD
+      - name: Install on a clean copy
+        run: node "$RUNNER_TEMP/factory/cli.mjs" install
+      - name: Check
+        id: check
+        continue-on-error: true
+        run: node "$RUNNER_TEMP/factory/cli.mjs" check --out "$RUNNER_TEMP/checks.json" --log "$RUNNER_TEMP/failure.txt"
+      - uses: actions/upload-artifact@v4
+        if: steps.check.outcome == 'success'
+        with:
+          name: checks
+          path: ${{ runner.temp }}/checks.json
+      - uses: actions/upload-artifact@v4
+        if: steps.check.outcome != 'success'
+        with:
+          name: failure
+          path: ${{ runner.temp }}/failure.txt
+
+  # One more try after a failed check, on a new machine. Has the sign-in, so it runs nothing the agent wrote.
+  repair:
+    needs: verify
+    if: needs.verify.outputs.ok == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/in
+      - name: Install, running none of the packages' own scripts
+        env:
+          npm_config_ignore_scripts: "true"
+        run: |
+          cp -r factory "$RUNNER_TEMP/factory"
+          node factory/cli.mjs install
+      - name: Repair once
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          git apply --index "$RUNNER_TEMP/in/change/change.patch"
+          node "$RUNNER_TEMP/factory/cli.mjs" build --ticket "$RUNNER_TEMP/in/ticket/ticket.json" \
+            --failure "$RUNNER_TEMP/in/failure/failure.txt" --out "$RUNNER_TEMP/out/summary.txt"
+      - name: Judge the files, then pack the change
+        run: |
+          node "$RUNNER_TEMP/factory/cli.mjs" gate --base HEAD
+          git add -A
+          git diff --cached --binary --no-renames > "$RUNNER_TEMP/out/change.patch"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: change
+          overwrite: true
+          path: ${{ runner.temp }}/out
+
+  verify-repair:
+    needs: repair
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -115,7 +194,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
       - uses: actions/download-artifact@v4
         with:
           name: change
@@ -134,8 +212,10 @@ jobs:
           name: checks
           path: ${{ runner.temp }}/checks.json
 
+  # Reads the change with the Claude sign-in, and runs none of it.
   review:
-    needs: verify
+    needs: [verify, verify-repair]
+    if: ${{ !cancelled() && (needs.verify.outputs.ok == 'true' || needs.verify-repair.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -168,6 +248,7 @@ jobs:
 
   deliver:
     needs: review
+    if: ${{ !cancelled() && needs.review.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # The only job that can write. It has no Claude sign-in and runs none of the changed code.
@@ -207,7 +288,7 @@ jobs:
           fi
 
   stopped:
-    needs: [intake, build, verify, review, deliver]
+    needs: [intake, build, verify, repair, verify-repair, review, deliver]
     if: failure() && needs.intake.outputs.ok == 'true'
     runs-on: ubuntu-latest
     permissions:
