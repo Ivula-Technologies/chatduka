@@ -2,12 +2,16 @@
   "name": "chatduka",
   "version": "0.1.0",
   "private": true,
-  "workspaces": ["apps/*", "packages/*"],
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "dev:backend": "convex dev",
     "dev:web": "npm run dev -w apps/web",
     "dev:mobile": "npm run start -w apps/mobile",
     "build:web": "npm run build -w apps/web",
+    "deploy:cpanel": "bash scripts/cpanel.sh",
     "test": "vitest run",
     "typecheck": "tsc -p convex --noEmit && npm run typecheck -w apps/web"
   },
@@ -15,6 +19,8 @@
     "convex": "^1.52.0"
   },
   "devDependencies": {
+    "@edge-runtime/vm": "^5.0.0",
+    "convex-test": "^0.0.76",
     "typescript": "^5.9.3",
     "vitest": "^4.1.0"
   }

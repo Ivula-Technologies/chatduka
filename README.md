@@ -19,7 +19,7 @@
 | Website | Next.js (App Router), TypeScript, Tailwind CSS, shadcn/ui (`apps/web`) |
 | Phone app | React Native with Expo (`apps/mobile`) |
 | Email | Resend, called from a Convex action |
-| Hosting | Vercel (website), EAS (phone app) |
+| Hosting | cPanel Node.js app (website), EAS (phone app) |
 
 ```
 convex/          backend: schema, queries, mutations, chat reader, M-Pesa webhook, email
@@ -43,10 +43,10 @@ With no Convex or Clerk keys the website runs in **demo mode**: a sample bakery 
 ## Go live
 
 1. **Convex:** `npx convex dev` from the repo root. It creates the project, pushes `convex/` and writes `NEXT_PUBLIC_CONVEX_URL` to `.env.local` (copy it into `apps/web/.env.local` and `apps/mobile/.env` as `EXPO_PUBLIC_CONVEX_URL`).
-2. **Clerk:** create an application, add a JWT template named `convex`, and set `CLERK_JWT_ISSUER_DOMAIN` in the Convex dashboard. Put `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` in `apps/web/.env.local`, and `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` in `apps/mobile/.env`.
+2. **Clerk:** create an application, add a JWT template named `convex`, and set `CLERK_JWT_ISSUER_DOMAIN` in the Convex dashboard. Put `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` in `apps/web/.env.local` (no secret key is needed), and `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` in `apps/mobile/.env`.
 3. **Optional, in the Convex dashboard:** `ANTHROPIC_API_KEY` (smarter chat reading), `RESEND_API_KEY` + `RESEND_FROM` + `SITE_URL` (email on catalog orders), `MPESA_WEBHOOK_SECRET`.
-4. **M-Pesa:** register `https://<deployment>.convex.site/mpesa/confirmation?shop=<slug>&secret=<MPESA_WEBHOOK_SECRET>` as the C2B confirmation URL in Safaricom Daraja.
-5. **Website:** deploy `apps/web` to Vercel (root directory `apps/web`), with the same env vars. Use `npx convex deploy` as the build step's first command for production.
+4. **M-Pesa:** each shop has its own confirmation address. Get it with `npx convex run --prod shops:mpesaUrl '{"slug":"<catalog link name>"}'` and register it as that Till or Paybill's C2B confirmation URL in Safaricom Daraja. Keep it private: whoever has it can confirm payments for that shop, and only that shop.
+5. **Website:** live at https://chatduka.ivulatechnologies.com, run by cPanel from this repo's `cpanel` branch. To update it, run `npm run deploy:cpanel` with the production `NEXT_PUBLIC_CONVEX_URL` and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` set. Then in cPanel open Git Version Control > chatduka > Pull or Deploy > Update from Remote, then restart the app in Setup Node.js App. Don't press Run NPM Install: the branch already holds everything.
 6. **Phone app:** `npm run dev:mobile`, then build with EAS when ready for the stores.
 
 **Deploying the backend from GitHub (no local command):** in the Convex dashboard for the `chatduka` project, create the production deployment, set `CLERK_JWT_ISSUER_DOMAIN` there (Settings > Environment variables), then generate a production deploy key (Settings > Deploy key). Save it in GitHub as the repository secret `CONVEX_DEPLOY_KEY` (Settings > Secrets and variables > Actions). The `Deploy Convex backend` workflow then pushes `convex/` on every change to `main`; run it once by hand from the Actions tab for the first deploy.

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { LIVE } from "@/lib/env";
 
 export default function Home() {
   return (
@@ -22,7 +23,8 @@ export default function Home() {
         </p>
         <div className="mt-10 flex flex-wrap gap-3">
           <Button asChild variant="secondary" size="lg"><Link href="/dashboard">Open the shop counter</Link></Button>
-          <Button asChild variant="outline" size="lg" className="text-foreground"><Link href="/s/demo">See the customer catalog</Link></Button>
+          {/* The sample shop only exists in demo mode. */}
+          {!LIVE && <Button asChild variant="outline" size="lg" className="text-foreground"><Link href="/s/demo">See the customer catalog</Link></Button>}
         </div>
       </div>
     </main>

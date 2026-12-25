@@ -46,7 +46,7 @@ export const markPaid = mutation({
     const shop = await requireShop(ctx);
     const o = await ctx.db.get(id);
     if (!o || o.shopId !== shop._id) throw new Error("Order not found");
-    const dup = await ctx.db.query("payments").withIndex("by_code", (q) => q.eq("code", payment.code)).unique();
+    const dup = await ctx.db.query("payments").withIndex("by_shop_code", (q) => q.eq("shopId", shop._id).eq("code", payment.code)).unique();
     if (dup?.orderId && dup.orderId !== id) throw new Error("That M-Pesa code is already used on another order");
     await ctx.db.patch(id, { status: "paid", payment });
     await tellCustomer(ctx, { ...o, status: "paid", payment }, shop);
@@ -100,13 +100,14 @@ export const placeFromCatalog = mutation({
 /** Used by the M-Pesa webhook (http.ts). */
 export const recordWebhookPayment = internalMutation({
   args: {
-    slug: v.string(), code: v.string(), amount: v.number(), payer: v.optional(v.string()),
+    shopId: v.string(), code: v.string(), amount: v.number(), payer: v.optional(v.string()),
     phone: v.optional(v.string()), billRef: v.optional(v.string()),
   },
   handler: async (ctx, a) => {
-    const shop = await ctx.db.query("shops").withIndex("by_slug", (q) => q.eq("slug", a.slug)).unique();
+    const shopId = ctx.db.normalizeId("shops", a.shopId);
+    const shop = shopId && (await ctx.db.get(shopId));
     if (!shop) return;
-    if (await ctx.db.query("payments").withIndex("by_code", (q) => q.eq("code", a.code)).unique()) return; // Daraja retries
+    if (await ctx.db.query("payments").withIndex("by_shop_code", (q) => q.eq("shopId", shop._id).eq("code", a.code)).unique()) return; // Daraja retries
     const open = [
       ...(await ctx.db.query("orders").withIndex("by_shop_status", (q) => q.eq("shopId", shop._id).eq("status", "new")).collect()),
       ...(await ctx.db.query("orders").withIndex("by_shop_status", (q) => q.eq("shopId", shop._id).eq("status", "awaiting_payment")).collect()),

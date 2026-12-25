@@ -103,5 +103,5 @@ export default defineSchema({
     phone: v.optional(v.string()),
     billRef: v.optional(v.string()),
     orderId: v.optional(v.id("orders")),
-  }).index("by_code", ["code"]).index("by_shop", ["shopId"]),
+  }).index("by_shop_code", ["shopId", "code"]),
 });
