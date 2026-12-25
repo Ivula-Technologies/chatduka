@@ -31,7 +31,7 @@ export function describeDiff(root, from, to) {
   const raw = git(root, ["diff", "--raw", "-z", ...opts]).split("\0");
   for (let i = 0; i + 1 < raw.length; i += 2) {
     const [, mode, , , status] = raw[i].split(" ");
-    files.set(raw[i + 1], { path: raw[i + 1], status, mode, added: 0, removed: 0, binary: false, lines: [] });
+    files.set(raw[i + 1], { path: raw[i + 1], status, mode, added: 0, removed: 0, binary: false, lines: [], text: "" });
   }
   for (const row of git(root, ["diff", "--numstat", "-z", ...opts]).split("\0").filter(Boolean)) {
     const [a, r, ...p] = row.split("\t");
@@ -41,7 +41,9 @@ export function describeDiff(root, from, to) {
     else { f.added = +a; f.removed = +r; }
   }
   for (const f of files.values()) {
-    if (f.binary || !f.added) continue;
+    if (f.binary) continue;
+    f.text = whole(root, f.status === "D" ? from : to, f.path);
+    if (!f.added) continue;
     const patch = git(root, ["diff", "-U0", ...opts, "--", `:(literal)${f.path}`]);
     let n = 0, inHunk = false;
     for (const l of patch.split("\n")) {
@@ -50,4 +52,9 @@ export function describeDiff(root, from, to) {
     }
   }
   return [...files.values()];
+}
+
+/** The whole file, so the gate can judge a change by what surrounds it. A link to another repository has no text here. */
+function whole(root, tree, path) {
+  try { return execFileSync("git", ["show", `${tree}:${path}`], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] }); } catch { return ""; }
 }

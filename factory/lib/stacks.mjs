@@ -12,6 +12,7 @@ export const COMMON = {
     "Payments": ["**/*{mpesa,ipay,daraja,stripe,paypal,lemonsqueezy,billing,checkout,payment}*", "**/{stripe,billing,payments,checkout}/**"],
     "Sign-in and access": ["**/{middleware,proxy}.ts", "**/*{auth,permission,session}*", "**/{auth,(auth)}/**"],
     "Messages to people": ["**/*{whatsapp,sms,resend,email,channels}*", "**/{email,emails,notifications}/**"],
+    "The checks themselves": ["**/{vitest,jest,playwright,eslint}.config.*", "**/.eslintrc*", "**/tsconfig*.json"],
     "Packages": ["**/package.json", "**/package-lock.json", "**/pnpm-lock.yaml", "**/yarn.lock"],
     "Hosting": ["**/vercel.{json,ts}", "**/next.config.{js,mjs,ts}", "**/app.json", "**/eas.json"],
     "Privacy and terms": ["**/{privacy,terms}/**", "**/*{privacy,terms}*"],
@@ -46,6 +47,8 @@ export const STACKS = {
     label: "Supabase",
     detect: (d) => "@supabase/supabase-js" in d,
     guarded: { "Database": ["supabase/**", "**/*.sql"], "Sign-in and access": ["**/lib/supabase/**"] },
+    // The service role key skips row level security, so the code around it is all that keeps one customer's data from another.
+    guardedText: { "Uses the key that skips database security": ["createServiceClient", "createAdminClient", "SERVICE_ROLE"] },
     standards: [
       "Supabase: every table keeps row level security on, with a policy per role.",
       "Supabase: the service role key stays in server code and never reaches a client component.",
@@ -83,12 +86,14 @@ export function detectStacks(deps) {
 
 export function profile(stackNames) {
   const guarded = structuredClone(COMMON.guarded);
+  const guardedText = {};
   const standards = [...COMMON.standards];
   for (const n of stackNames) {
     const s = STACKS[n];
     if (!s) throw new Error(`Unknown stack "${n}". Known: ${Object.keys(STACKS).join(", ")}`);
     for (const [area, globs] of Object.entries(s.guarded ?? {})) guarded[area] = [...(guarded[area] ?? []), ...globs];
+    for (const [area, words] of Object.entries(s.guardedText ?? {})) guardedText[area] = [...(guardedText[area] ?? []), ...words];
     standards.push(...(s.standards ?? []));
   }
-  return { blocked: COMMON.blocked, guarded, standards };
+  return { blocked: COMMON.blocked, guarded, guardedText, standards };
 }
