@@ -1,0 +1,21 @@
+name: Factory ticket
+description: One small change for the software factory to build
+body:
+  - type: textarea
+    attributes:
+      label: What should change
+      description: Say it the way you would to a colleague. Who hits this, and what happens now?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Done when
+      description: One line for each thing you will check. The factory needs at least one.
+      placeholder: |
+        - A phone number typed as 0712 345 678 opens the right WhatsApp chat
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Leave alone
+      description: Anything the factory should not touch.

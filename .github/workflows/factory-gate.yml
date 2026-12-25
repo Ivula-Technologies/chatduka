@@ -1,0 +1,57 @@
+name: Factory gate
+
+# Judges every pull request by the same rules, whoever wrote it: people,
+# attachment students or the factory. No secrets, no write access, no AI cost.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: factory-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      BY: ${{ startsWith(github.head_ref, 'factory/') && 'factory' || 'person' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Take the rules from the target branch
+        run: |
+          mkdir -p "$RUNNER_TEMP/rules"
+          if git cat-file -e "$BASE_SHA:factory/cli.mjs" 2>/dev/null; then
+            git archive "$BASE_SHA" factory | tar -x -C "$RUNNER_TEMP/rules"
+          else
+            cp -r factory "$RUNNER_TEMP/rules/factory"
+          fi
+      - name: Judge the files before running them
+        run: node "$RUNNER_TEMP/rules/factory/cli.mjs" gate --base "$BASE_SHA" --by "$BY"
+      - name: Install
+        run: node "$RUNNER_TEMP/rules/factory/cli.mjs" install
+      - name: Checks
+        id: checks
+        continue-on-error: true
+        run: node "$RUNNER_TEMP/rules/factory/cli.mjs" check --out "$RUNNER_TEMP/checks.json"
+      - name: The factory's own tests
+        run: node --test "factory/test/*.test.mjs"
+      - name: Verdict
+        run: |
+          code=0
+          node "$RUNNER_TEMP/rules/factory/cli.mjs" gate --base "$BASE_SHA" --by "$BY" \
+            --checks "$RUNNER_TEMP/checks.json" --out "$RUNNER_TEMP/report.md" || code=$?
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+          exit $code
