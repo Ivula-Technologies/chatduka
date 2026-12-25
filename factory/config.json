@@ -1,0 +1,18 @@
+{
+  "stack": ["convex", "clerk", "next", "shadcn", "expo"],
+  "install": "npm ci",
+  "checks": [
+    { "name": "Tests", "run": "npm test" },
+    { "name": "Types", "run": "npm run typecheck" }
+  ],
+  "limits": { "files": 15, "lines": 400 },
+  "budgetUsd": 5,
+  "extraGuarded": {
+    "Automatic replies": ["packages/core/src/agent.ts", "packages/core/src/services.ts", "convex/agent.ts"]
+  },
+  "extraStandards": [
+    "ChatDuka: prices, stock and totals always come from the catalog, never from a model.",
+    "ChatDuka: rules shared by the website and the phone app live in packages/core, with a test beside them.",
+    "ChatDuka: replies to customers work in English and in Swahili."
+  ]
+}
