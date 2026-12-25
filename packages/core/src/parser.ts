@@ -37,6 +37,12 @@ export function normalisePhone(raw: string): string | undefined {
   return undefined;
 }
 
+/** The number WhatsApp and M-Pesa use for a phone someone typed: 0712 345 678 or 712345678 becomes 254712345678. */
+export function dialable(raw: string | undefined): string {
+  const digits = (raw ?? "").replace(/\D/g, "");
+  return normalisePhone(raw ?? "") ?? (/^[17]\d{8}$/.test(digits) ? "254" + digits : digits);
+}
+
 export function findPhone(text: string): string | undefined {
   const re = /(?:\+?254|\b0)\s?[17]\d{2}[\s-]?\d{3}[\s-]?\d{3}\b/g;
   for (const m of text.match(re) ?? []) {
