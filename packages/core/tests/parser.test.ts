@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseChat, findPhone } from "../src/parser";
 import { matchPayment, parseMpesaSms } from "../src/mpesa";
-import { storefrontMessage } from "../src/messages";
+import { storefrontMessage, waLink } from "../src/messages";
 import type { Order, Product, Shop } from "../src/types";
 
 const P = (id: string, name: string, price: number, aliases?: string[]): Product => ({
@@ -63,7 +63,36 @@ describe("parseChat", () => {
   });
 });
 
+describe("WhatsApp links", () => {
+  const to = (phone?: string) => waLink(phone, "Hi").match(/wa\.me\/([^?]*)/)?.[1];
+
+  it("opens the same chat however a Kenyan number is typed", () => {
+    for (const typed of ["0712 345 678", "0712345678", "712345678", "+254 712 345 678", "254712345678", "0712-345-678"]) {
+      expect(to(typed), typed).toBe("254712345678");
+    }
+    expect(to("0110 222 333")).toBe("254110222333");
+  });
+
+  it("leaves other countries' numbers and empty ones as they are", () => {
+    expect(to("+256 772 123 456")).toBe("256772123456");
+    expect(to("+1 (202) 555-0143")).toBe("12025550143");
+    expect(to("+44 7123 456789")).toBe("447123456789");
+    expect(to(undefined)).toBe("");
+    expect(to("")).toBe("");
+  });
+});
+
 describe("M-Pesa", () => {
+  it("matches a payment to an order whose phone was typed the local way", () => {
+    const pay = { code: "SLK4H7XQ2P", amount: 1500, phone: "254712345678", at: "" };
+    const base = { shopId: "s", items: [], deliveryFee: 0, source: "chat" as const, createdAt: "", updatedAt: "", total: 1500, status: "awaiting_payment" as const };
+    const orders: Order[] = [
+      { ...base, id: "a", code: "CD-1", customer: "Brian", phone: "0799 000 111" },
+      { ...base, id: "b", code: "CD-2", customer: "Customer", phone: "0712 345 678" },
+    ];
+    expect(matchPayment(pay, orders)[0].order.id).toBe("b");
+  });
+
   it("reads a confirmation SMS and matches the order", () => {
     const p = parseMpesaSms("SLK4H7XQ2P Confirmed. Ksh2,650.00 received from JANE WANJIRU 0712345678 on 22/12/26 at 3:41 PM. New M-PESA balance is Ksh10,000.00.");
     expect(p).toMatchObject({ code: "SLK4H7XQ2P", amount: 2650, payer: "Jane Wanjiru", phone: "254712345678" });

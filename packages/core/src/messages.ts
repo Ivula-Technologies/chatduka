@@ -1,10 +1,10 @@
+import { dialable } from "./parser";
 import type { Order, Product, Shop } from "./types";
 
 export const money = (n: number, cur = "KSh") => `${cur} ${Math.round(n).toLocaleString("en-KE")}`;
 
 export function waLink(phone: string | undefined, text: string) {
-  const to = (phone ?? "").replace(/\D/g, "");
-  return `https://wa.me/${to}?text=${encodeURIComponent(text)}`;
+  return `https://wa.me/${dialable(phone)}?text=${encodeURIComponent(text)}`;
 }
 
 function payLine(shop: Shop, order: Order) {
